@@ -1,0 +1,139 @@
+# Evidence Log
+
+Entry format: date, title, What / Who did the work / Evidence / Why it matters.
+
+### 2026-12-06 — Repo laid out; snapshot command added
+- **What:** I created the folder structure; Claude Code added `make snapshot` (`scripts/snapshot.sh`).
+- **Who did the work:** me (structure), Claude Code (script)
+- **Evidence:** `snapshot-01.zip`
+
+### 2026-12-06 — Breakdown 1 and inventory drafted by Claude (chat)
+- **What:** Claude read all of snapshot-01, drafted ORIGINAL_INVENTORY.md and
+  STANDARD_PLAYTHROUGH.md, and recommended ttyd over Pyodide because Pyodide can't
+  run the hunt's `threading.Timer`. It found the line-1269 crash on the fight branch.
+- **Who did the work:** Claude (chat); I review and verify
+- **Evidence:** project doc `claude/ENGL290_Breakdown_1.md`
+- **Why it matters:** even the "preservation" stage was AI-assisted; that's part of the labor record.
+
+### 2026-12-06 — Breakdown 1 turned into Claude Code tickets
+- **What:** I asked Claude (chat) to turn the code-heavy parts of Breakdown 1 into Claude Code
+  tickets. A first draft had eight tickets; I asked whether that many were needed, and we
+  regrouped them into three (`docs/tickets/B1-CC-A`, `-B`, `-C`), split only where a manual
+  step has to happen in between. Each ticket says whether to run it in auto mode or plan
+  mode first. Claude Code does the file and code work; I make the decisions, play the game,
+  and do every commit myself. Claude Code may not commit in this repo until the autonomous
+  runs (A, B, C).
+- **Who did the work:** me (decision), Claude (chat) (tickets)
+- **Evidence:** `docs/tickets/`, `CLAUDE.md`
+- **Why it matters:** how the labor is divided between me and two AI tools is itself part of the project.
+
+### 2026-12-06 — Original frozen
+- **What:** `original-version/` was committed in `3d01cdd` ("Added original game files", Dec 3);
+  the only other file in that commit is a root-level `.DS_Store` (macOS Finder metadata).
+  `original-version/` hasn't changed since. `bugfix-version/` is an identical copy (`diff -r`),
+  committed separately in `07db41a`. The snapshot tooling was committed separately in
+  `d88b1fa`. I tagged `3d01cdd` as `original-frozen`.
+- **Who did the work:** me
+- **Evidence:** `git show --stat original-frozen`
+- **Why it matters:** D2. Every later version is compared against this exact commit.
+
+### 2026-12-06 — Replit check (1a)
+- **What:** I tried to run the original on Replit, where I first wrote it. In my words:
+  "I honestly couldn't figure out how to run it. The code files are still there." Replit
+  showed: "Upgrade to access your projects. Project access is no longer available on your
+  Starter plan. Choose a paid plan to continue working on your projects. To export your
+  personal apps, visit Workspace overview."
+- **Who did the work:** me
+- **Evidence:** none saved; `docs/evidence/replit/` is empty (no screenshots or exports yet).
+- **Why it matters:** the original platform has put the game behind a paywall, so the 2022
+  "as it ran on Replit" experience can't be re-checked for free. That is part of the
+  preservation story, and it means the local terminal is now the reference for "original".
+
+### 2026-12-06 — Decisions R1–R6
+- **What:** I accepted all of R1–R6 as proposed:
+  - R1: the browser terminal is ttyd (a real terminal on a server) instead of Pyodide.
+  - R2: deploy with Python 3.12, `-W ignore::SyntaxWarning` and `TERM=xterm-256color`.
+  - R3: no web-port commit; the original stays byte-identical.
+  - R4: the terminal server runs on Fly.io (region iad), and the start screen on a static host.
+  - R5: one manifest, `site/versions.json`, for both the site and the launcher.
+  - R6: the collab folder is `collab-version/`.
+- **Who did the work:** me (decisions), Claude (chat) (proposals)
+- **Evidence:** this entry; Breakdown 1
+- **Why it matters:** these choices fix how every version is preserved and presented.
+
+### 2026-12-06 — B1-CC-A Part A1: scaffolding and evidence log
+- **What:** Claude Code checked the freeze tag, wrote `.gitignore`, `CLAUDE.md`,
+  `.claude/settings.json` (git-write and `original-version/` edit deny rules) and the
+  `make check-original` target, created the evidence folders, and wrote this log from the
+  ticket's draft. Corrected one fact in "Original frozen": commit `3d01cdd` also contains a
+  root `.DS_Store`, so it isn't strictly `original-version/` on its own. Checked the current
+  permission-rule syntax in the Claude Code docs and changed the edit rule to
+  `Edit(/original-version/**)` (the docs say `Write(...)` path rules aren't matched; `Edit`
+  rules cover all file-writing tools).
+- **Who did the work:** Claude Code (ticket B1-CC-A, Part A1)
+- **Evidence:** `make check-original` → `OK: original-version matches the original-frozen tag.`;
+  in a temp clone with `main.py` modified → `CHANGED`, exit 2; `git check-ignore -v` ignores
+  `docs/evidence/media/test.mp4`, `scratch/x.py`, `.claude/settings.local.json`;
+  `make snapshot-dry-run` lists nothing under `docs/evidence/media/` or `scratch/`.
+- **Why it matters:** the rules and the freeze check are what keep the original untouched
+  while AI tools work in the repo.
+
+### 2026-12-06 — B1-CC-A Part A2: original inventory checked against the code
+- **What:** Claude Code checked every claim in Claude (chat)'s draft inventory against a temp
+  copy of `main.py` and wrote `docs/ORIGINAL_INVENTORY.md` and `docs/notes/PARKED_OBSERVATIONS.md`.
+  Confirmed: SHA-256, 229 `storyLine` / 21 `safeInput` / 18 clears / 50 `time.sleep` /
+  14 `random.randint` calls, 93.2 s of literal sleeps, all cited line numbers, U+0333 ×176,
+  the two SyntaxWarnings (lines 61, 1751) and that `-W ignore::SyntaxWarning` hides them, the
+  `TERM` message, and (in a pty) that the hunt's Timer prints during a blocked `input()` and
+  that type-ahead counts as "too early". All six parked bugs confirmed by reading only.
+  Corrections: 1,819 lines, not 1,818 (no trailing newline; `wc -l` says 1,818); 30 globals,
+  not ~25; ticket ID B1-CC-02 → B1-CC-A; the `TERM` message goes to stderr; the widest printed
+  art row is 178 columns, not 135 (line 1760 of the New Beginnings art ends in a backslash,
+  so it prints joined to line 1761); the randomness list was incomplete. Two parked-bug
+  descriptions got one clarifying clause each (run roll; what `choice` holds).
+- **Who did the work:** Claude Code (ticket B1-CC-A, Part A2)
+- **Evidence:** throwaway scripts in `scratch/` (`inventory_counts.py`, `art_widths.py`,
+  `pty_timer_test.py`, `pty_typeahead_test.py`; not committed). Python 3.14.2, macOS 15.8.3.
+- **Why it matters:** the chat draft was written without running the code; the corrections
+  show what a human-or-AI reading alone got wrong.
+
+### 2026-12-06 — B1-CC-A Part A3: standard playthrough, route check, `make play-local`
+- **What:** Claude Code wrote `docs/STANDARD_PLAYTHROUGH.md` (as drafted; no input sequence
+  failed) and `docs/evidence/playthroughs/TEMPLATE.md`, checked the three routes with a
+  throwaway route runner, and added `make play-local` (`scripts/play-local.sh`). The runner
+  plays a temp copy of `main.py` in a pty, with `random` seeded and `time.sleep` stubbed in a
+  wrapper only, answering prompts by their text according to the protocol. A bot's hunts are
+  always "too early" (all 18 base runs).
+- **Route × seed → outcome (Python 3.14.2):**
+
+  | Route | Seeds | Outcome |
+  |---|---|---|
+  | A (auto) | 2, 5, 7, 9 | New Beginnings art + "1/3 endings", no deaths |
+  | A | 3, 6, 8, 11, 12 | New Beginnings + "1/3", after 1–4 deaths (almost all to the Guardian Beast) and replays |
+  | A | 10 | 5 deaths → Insanity Ending ("1/3"), `continue`, then New Beginnings ("2/3") |
+  | A | 1, 4 | 5 deaths → Insanity Ending ("1/3"); on the next day Event 1's crafting says "You no longer have a need to craft", so the fixed inputs stop working |
+  | B (manual) | 1–6 | `TypeError: control.storyLine() missing 1 required positional argument: 'delay'` at line 1269, process exits |
+  | C (manual) | 1–6 | death after `run`; restart text contains `\x1b[3m`; `asdf` → "Invalid input"; `help` → help text; `status` works |
+
+  Variants tried on Route A seeds 1–12 to back a proposed rule change (not adopted in the doc):
+  heal at HP ≤ 12 → New Beginnings as the first ending in 11/12 (Insanity Ending first only
+  in seed 10); using `rest` instead of hunt #3 → 9/12, no better.
+- **Who did the work:** Claude Code (ticket B1-CC-A, Part A3)
+- **Evidence:** `scratch/route_runner.py`, `scratch/variants.sh` and run logs in `scratch/`
+  (not committed). `make play-local` tests: no/invalid `ROUTE` or bad `RUN` → usage, exit 2;
+  existing transcript → refused; `DRY_RUN=1` shows the macOS (`script -q FILE python3 main.py`)
+  and Linux (`script -q -c "python3 main.py" FILE`) commands; one real macOS recording in a pty
+  to a temp dir (transcript written, temp game copy removed afterwards).
+- **Why it matters:** the protocol is how every version gets compared; the runs show which
+  parts are fixed and where randomness can still push a run off the route.
+
+### 2026-12-06 — B1-CC-A Part A3 follow-up: two playthrough rules added
+- **What:** After reading the route-check report, I accepted two of Claude Code's three proposed
+  rule changes, and Claude Code added them to `docs/STANDARD_PLAYTHROUGH.md`: (P1) if the
+  Insanity Ending appears (5th day restart), record it as the outcome, choose `quit`, and stop;
+  (P3) in Route C, check the italic "remember" on the restart after the first death, whichever
+  death that is. I left out P2 (heal at HP ≤ 12 in Route A), so the combat rule stays at HP ≤ 8.
+- **Who did the work:** me (decision), Claude Code (ticket B1-CC-A, Part A3 follow-up)
+- **Evidence:** route-check table in the Part A3 entry above (Route A seeds 1, 4, 10 hit the
+  Insanity Ending); `main.py` line 999 (italic text only when `deathCount == 1`).
+- **Why it matters:** the protocol now says what to do in the two random cases the bot found.
