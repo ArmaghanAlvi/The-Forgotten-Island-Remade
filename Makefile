@@ -1,4 +1,4 @@
-.PHONY: snapshot snapshot-dry-run check-original play-local serve-terminal site serve-site docker-build docker-run deploy-terminal
+.PHONY: snapshot snapshot-dry-run check-original play-local bot bot-matrix serve-terminal site serve-site docker-build docker-run deploy-terminal
 
 # Zip the current state of the project (committed or not) into
 # snapshots/snapshot-NN.zip, leaving out secrets and junk files.
@@ -24,6 +24,16 @@ check-original:
 # usage: make play-local ROUTE=A|B|C [RUN=2]
 play-local:
 	@ROUTE="$(ROUTE)" RUN="$(RUN)" bash scripts/play-local.sh
+
+# Play a temp copy of a version along a standard-playthrough route (tools/route_bot.py, D33).
+# usage: make bot DIR=<folder> ROUTE=<A|B|C> SEED=<n>   ·   make bot-matrix DIR=<folder>
+bot:
+	@test -n "$(DIR)" -a -n "$(ROUTE)" -a -n "$(SEED)" || { echo "usage: make bot DIR=<folder> ROUTE=<A|B|C> SEED=<n>"; exit 2; }
+	python3 tools/route_bot.py --dir "$(DIR)" --route "$(ROUTE)" --seed "$(SEED)"
+
+bot-matrix:
+	@test -n "$(DIR)" || { echo "usage: make bot-matrix DIR=<folder>"; exit 2; }
+	python3 tools/route_bot.py --dir "$(DIR)" --matrix
 
 # Run the browser terminal locally. Open http://localhost:7681/?arg=original
 serve-terminal:

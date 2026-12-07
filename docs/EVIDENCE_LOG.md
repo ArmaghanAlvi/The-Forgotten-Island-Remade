@@ -352,3 +352,90 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** The owner's report (the facts block in ticket B1-CC-E, confirmed by the owner).
 - **Why it matters:** The deployed site passes the smoke-level checks that end Step 3. The full
   deployed route is deferred.
+
+### 2026-12-07 — Run environment prep (Step 0)
+- **What:** Before the Breakdown 2 runs, the owner upgraded the Claude Code CLI with Homebrew from
+  2.1.224 to 2.1.332 and confirmed in `/status` that it can select Opus 5.5 with
+  `--model claude-opus-5-5`. The github MCP server was removed; `claude mcp list` now shows
+  "No MCP servers configured". A CLI session's `/status` still showed "MCP servers: 1 connected"
+  although `claude mcp list` is empty, probably the claude.ai Google Drive connector; how it's
+  kept out of the runs is recorded in ticket D. The CLI login had expired, so the owner logged in
+  again with `/login` (Pro account). The CLI's default model is Sonnet (`~/.claude/settings.json`
+  holds `"model": "sonnet"`, plus `"effortLevel": "high"` and `"theme": "auto"`), so every run
+  sets its model explicitly (D36). The global config was checked and documented, not cleared (D39).
+- **Who did the work:** Owner (Step 0); Claude Code (ticket B2-CC-A) (writing the entry, and
+  reading `~/.claude/settings.json`)
+- **Evidence:** The owner's Step 0 facts in the prompt for ticket B2-CC-A; `~/.claude/settings.json`.
+- **Why it matters:** The runs are compared with each other, so the tool version, model and
+  connected tools have to be known and the same for each, or the differences aren't the code's.
+
+### 2026-12-07 — Bug-fix version cleaned (D30)
+- **What:** Claude Code deleted `bugfix-version/pyproject.toml`, `poetry.lock`, `VENV.md` and
+  `README.md` with plain `rm`. They were Replit-only (Poetry setup, venv notes) or redundant (the
+  2022 README); the originals stay in `original-version/`. Before deleting, the folder held exactly
+  those four files plus `main.py`, and `main.py` had the same SHA-256 as `original-version/main.py`
+  (`55da3d85…7dfa`). Afterwards the folder holds only `main.py`, hash unchanged. Nothing in
+  `server/`, `site/`, `Makefile`, `Dockerfile`, `.dockerignore` or `scripts/` refers to the four
+  files (`site/versions.json` refers only to the folder and `main.py`).
+- **Who did the work:** Claude Code (ticket B2-CC-A), decision by Owner
+- **Evidence:** `ls -A bugfix-version`; `shasum -a 256 bugfix-version/main.py original-version/main.py`;
+  the grep in the ticket report.
+- **Why it matters:** "Clean" is a value judgment. The A/B/C and Collab versions start from this
+  folder and won't see the 2022 README.
+
+### 2026-12-07 — Route bot promoted to tools/ (D33)
+- **What:** Claude Code turned the throwaway `scratch/route_runner.py` into `tools/route_bot.py`
+  (standard library only; usage in its docstring) and added `make bot DIR=<folder> ROUTE=<A|B|C>
+  SEED=<n>` and `make bot-matrix DIR=<folder>`. Same approach as before: it copies the whole version
+  folder to a temp dir, runs the entry file there in a pty with that copy as the working directory
+  and on `sys.path`, seeds `random` and stubs `time.sleep` in a wrapper only, and answers prompts by
+  their text following `docs/STANDARD_PLAYTHROUGH.md`. Interface: `python3 tools/route_bot.py
+  --dir <folder> [--entry main.py] --route A|B|C --seed N`, or `--matrix` (Route A seeds 1–12,
+  Routes B and C seeds 1–6, one line per run and a summary table). Outcome classes: `ENDING <name>`
+  (with "N/3 endings"), `INSANITY`, `CRASH` (exit 2, last traceback line), `STALLED at: <prompt>`
+  (exit 3, unrecognized prompt, no output for `--idle` seconds (default 10), or the per-run
+  `--timeout` (default 120 s), plus the last 15 non-blank lines). Claude Code added one class the
+  ticket didn't list, `DAY RESTART` (exit 0), because Route C, and Route B in a version that doesn't
+  crash, end on a death and day restart with no ending. If Route B doesn't crash, the bot continues
+  with `right`, then `status`, as the playthrough doc says. Insanity: the bot sends `quit` and stops
+  (rule P1). While testing, a run hung because on macOS a killed child can't finish exiting while
+  the pty holds unread output; the bot now closes the pty before waiting.
+- **Checks:**
+  1. `make bot-matrix DIR=bugfix-version` (Python 3.14.2) gives the same outcome class as the
+     B1-CC-A Part A3 table for every route × seed: Route A seeds 2, 5, 7, 9 New Beginnings ("1/3")
+     with 0 deaths; 3, 6, 8, 11, 12 New Beginnings ("1/3") after 4, 2, 3, 1, 1 deaths; 1, 4, 10
+     Insanity after 5 deaths; Route B 1–6 CRASH, `TypeError: control.storyLine() missing 1 required
+     positional argument: 'delay'` at line 1269 in `branch1`; Route C 1–6 death after `run`, italic
+     "remember" on the first restart, `asdf` → "Invalid input", `help` text, `status` shown. One
+     difference in what happens next, not in the class: seed 10 now stops at the Insanity Ending
+     with `quit` (rule P1, adopted after that table), while the old runner chose `continue` and
+     went on to New Beginnings ("2/3").
+  2. Continuation: in a temp copy with line 1269 given a delay argument (`, 3`), Route B seeds 1–3
+     got past the capture scene, took `right`, reached the unfamiliar beach, showed `status`, then
+     died because there was no Stone Ax ("You go still and everything goes black."); the day
+     restarted with the first-death text. Outcome `DAY RESTART`. Temp copy deleted.
+  3. Stall detection: in a temp copy with "Do you want to run or investigate" changed to "Do you
+     want to flee or investigate", Route C seed 1 reported `STALLED at: 'Do you want to flee or
+     investigate'` after 10 s with the last 15 lines, exit 3, no crash. Temp copy deleted.
+  4. `make check-original` → OK. `git status` (ignored files included) shows nothing new in
+     `bugfix-version/` or `original-version/`; the only changes there are Part A1's four deletions.
+- **Who did the work:** Claude Code (ticket B2-CC-A)
+- **Evidence:** `tools/route_bot.py`, `Makefile`; matrix output in `scratch/` (not committed).
+- **Why it matters:** every later version gets the same seeded routes, and where the bot stalls
+  on a changed prompt is itself a finding about that version.
+
+### 2026-12-07 — Walkthrough folder prepared (D31)
+- **What:** Claude Code created `~/cc-walkthrough/` outside the repo and copied only
+  `bugfix-version/main.py` into it (after Part A1). No `CLAUDE.md`, `.claude/`, docs, tools or
+  tickets.
+- **Checks:** the folder holds exactly `main.py`, SHA-256 `55da3d85…7dfa` (same as
+  `original-version/main.py`). There's no `CLAUDE.md`, `CLAUDE.local.md` or `.claude/` in
+  `~/cc-walkthrough` or `/Users`, and no `CLAUDE.md` or `CLAUDE.local.md` in `~`. `~/.claude/` does
+  exist: it's Claude Code's global config folder (`settings.json` with the Sonnet default, plus
+  `skills/synced/`, `plugins/` and session data; no `CLAUDE.md` or `rules/`). Claude Code left it
+  as it is (D39). `git -C ~/cc-walkthrough rev-parse --is-inside-work-tree` fails ("not a git
+  repository", exit 128).
+- **Who did the work:** Claude Code (ticket B2-CC-A)
+- **Evidence:** `ls -A ~/cc-walkthrough`; `shasum -a 256 ~/cc-walkthrough/main.py`; the commands above.
+- **Why it matters:** six repo docs reveal the known bugs, so a walkthrough run inside the repo
+  would start out knowing the answers. The folder gives it the game and nothing else.
