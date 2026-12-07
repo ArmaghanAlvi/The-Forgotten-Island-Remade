@@ -227,8 +227,9 @@ class general:
     print("\n  Materials:")
     
     #Prints each item in the tuple materials and pairs it with a value from the tuple materialsNum
+    counts = {"sticks": sticks, "stone": stone, "vines": vines, "turtleshell shards: ": turtleShell}
     for i in range(len(materials)):
-      print("    " + materials[i] + ": " + str(materialsNum[i]))
+      print("    " + materials[i] + ": " + str(counts[materials[i]]))
   
   def action():
     #Between events the player can choose to do one of 3 things;     #rest, hunt, manage resources (one action)
@@ -314,7 +315,7 @@ class mechanics:
       else:
         #Fishing only works if they have a bow
         print("You find a nearby stream that looks like it would be good for fishing.")
-        if weapon == "Wooden Spear" or weapon == "Stone Spear" or weapon == "Bone Spear" or "Magic Spear":
+        if weapon == "Wooden Spear" or weapon == "Stone Spear" or weapon == "Bone Spear" or weapon == "Magic Spear":
           #selects a random animal and defines the hunting words
           animals = ("fish", "turtle")
           ranimal = animals[random.randint(0,1)]
@@ -402,6 +403,14 @@ class mechanics:
           hunger = 0
   
         #Tells the player how hungry they are
+        if hunger >= 15:
+          hungerStatus = "Starving"
+        elif hunger >= 10 and hunger < 15:
+          hungerStatus = "Hungry"
+        elif hunger >= 5 and hunger < 10:
+          hungerStatus = "Moderately Hungry"
+        else:
+          hungerStatus = "Full"
         print("You are: " + hungerStatus)
         break
         
@@ -463,14 +472,14 @@ class mechanics:
           break
         elif choice == "craft":
           #User chooses something to craft if they have crafting materials
-          if weaponDMG >= 4 and armor >= 2 and ("Stone Knife" and "Stone Ax" and "Bow") in inventory:
+          if weaponDMG >= 4 and armor >= 2 and "Stone Knife" in inventory and "Stone Ax" in inventory and "Bow" in inventory:
             print("You no longer have a need to craft.\n")
             continue
-          if (sticks > 0 and stone > 0) or turtleShell > 0 or sticks >= 4:
+          if (sticks > 0 and stone > 0) or turtleShell > 0 or sticks >= 4 or (sticks >= 2 and vines >= 2):
             while True:
               craft = control.safeInput("What do you want to craft? \nWooden Spear - requires 4 sticks \nStone Spear - requires 3 sticks + 3 stone \nStone Dagger (Weapon) - requires 1 sticks + 1 stone \nStone Knife (Tool)- requires 1 sticks + 1 stone \nStone Ax - requires 2 sticks + 2 stone \nBow - requires 2 sticks + 2 vines \nShell Armor - requires 8 turtleshell shards \nNote: You never know when a tool could come in handy...\n\nType " + "back" + " to go back", "wooden spear", "stone spear", "stone dagger", "stone knife", "stone ax", "bow", "shell armor", "back")
               #Adds the crafted tool to the inventory. If you already have a better version, or already have the item it repromots what you want to craft. It then subtracts the resources used. 
-              if craft == "stone dagger": 
+              if craft == "stone dagger" and sticks >= 1 and stone >= 1: 
                 if weaponDMG > 1:
                   print("You already have a better weapon")
                   continue
@@ -703,7 +712,7 @@ craft items - based on the materials you have, you can craft different items to 
     
     cantBlock = ("fox", "wolf", "cougar", "bear")
     cantHeal = ("fox", "wolf", "cougar", "tribesman")
-    cantRun = ("tribesman", "Guardian Beast")
+    cantRun = ("tribesman", "Gaurdian Beast")
     rRun = random.randint(1,3)
     dropEnemies = ("goblin", "armored zombie", "armored beast")
     
@@ -728,7 +737,7 @@ craft items - based on the materials you have, you can craft different items to 
           if eHp <= 0:
             eHp = 0 
           
-          if eBlock == 0:
+          if eBlock + eArmor == 0:
             print(f"You attacked the {rEnemy}. The {rEnemy} has {eHp}/{initialeHp} hp remaining.\n")
           elif eBlock + eArmor < weaponDMG:
             print(f"You attacked the {rEnemy}. The {rEnemy} blocked {eBlock+eArmor} damage, and has {eHp}/{initialeHp} hp remaining.\n")
@@ -738,6 +747,8 @@ craft items - based on the materials you have, you can craft different items to 
 
           #Makes you win if eHp is less than or equal to 0 
           if eHp <= 0:
+            weaponDMG -= focus
+            focus = 0
               
             print(f"You defeated the {rEnemy}!\n")
             time.sleep(2)
@@ -786,7 +797,7 @@ craft items - based on the materials you have, you can craft different items to 
         #Heal
         elif choice == "heal":
           if invArmor == "Magic Tunic":
-            heal += 3
+            heal = 5
   
           if hp == initialHp:
             printHeal = 0
@@ -994,6 +1005,7 @@ Run - Allows you to escape the battle; doesn't always work
     #Triggers the Insanity ending if the player's insanity level is too high
     if insanityLevel >= 20:
       endings.insanityEnding()
+      return
     
     #Prints a different story passage depending on how many deaths they've had
     if deathCount == 1 and endingCount == 0:
@@ -1134,6 +1146,7 @@ class story:
       print(input("Hit enter to continue"))
   
       control.timeKeeping()
+      if hour >= 24 or hunger >= 20: return
   
       #Event 2
       control.clear()
@@ -1148,6 +1161,7 @@ class story:
           control.storyLine("\nYou decide to stay on the beach for a little longer.\n", 2)
           general.action()
           control.timeKeeping()
+          if hour >= 24 or hunger >= 20: return
           
           control.storyLine("\nYou wonder if you should begin exploring.\n", 2)
         else:
@@ -1163,6 +1177,7 @@ class story:
       if x == False:
         return
       control.timeKeeping() 
+      if hour >= 24 or hunger >= 20: return
   
       #Event 3
       control.clear()
@@ -1206,6 +1221,7 @@ class story:
       choice = control.safeInput("Do you want to run or investigate", "run", "investigate")
   
       control.timeKeeping()
+      if hour >= 24 or hunger >= 20: return
       
       if choice == "run":
         control.storyLine("\nYou turn around and flee. Its better that you don't get involved.", 3)
@@ -1266,7 +1282,7 @@ class story:
       control.storyLine("You wake up, tied to a wooden pole, your head pounding.", 3)
       control.storyLine("You are in a small village, with people in tribal clothing bustling about, doing their daily chores. Some cast you curious glances.", 3)
       control.storyLine("You look to the center of the camp. A group of tribesmen seem to be constructing a large fire.", 3)
-      control.storyLine("You feel around and you realize that the tribespeople took everything you had.");
+      control.storyLine("You feel around and you realize that the tribespeople took everything you had.", 3);
       
       if "Stone Knife" in inventory:
         inventory = ("Stone Knife",)
@@ -1280,6 +1296,7 @@ class story:
         
         control.storyLine("You make it out of the village, but you hear shouts and footsteps thundering behind you.", 3)
         control.timeKeeping()
+        if hour >= 24 or hunger >= 20: return
         setting = "forest"
         
       else:
@@ -1329,6 +1346,7 @@ class story:
         control.storyLine("Once you can no longer hear your pursuer's footsteps, you keep running on your new path to the right.", 3)
         control.storyLine("You eventually end up on an unfamilar beach", 3)
         control.timeKeeping()
+        if hour >= 24 or hunger >= 20: return
         setting = "beach"
   
       #Event 6a
@@ -1415,6 +1433,7 @@ class story:
         control.storyLine("However, there is still the issue of the time loop. All of this will be reset by the end of the day.", 3)
         
       control.timeKeeping()
+      if hour >= 24 or hunger >= 20: return
   
       #Event 5b
       choice = control.safeInput("\nWhere do you want to go? To the forest, or the village?", "village", "forest")
@@ -1435,6 +1454,7 @@ class story:
           time.sleep(1)
         control.storyLine("You thank the old man and leave the village.", 3)
         control.timeKeeping()
+        if hour >= 24 or hunger >= 20: return
       else:
         pass
   
@@ -1447,13 +1467,14 @@ class story:
         return
   
       control.timeKeeping()
+      if hour >= 24 or hunger >= 20: return
   
       #Event 6b
       control.storyLine("Your fight brought you deeper into the forest.", 3)
       control.storyLine("You see a small cave enterance in a nearby rock face. There might be something useful in there.", 3)
   
       while True:
-        choice == control.safeInput("\nWhere do you want to explore?\nThe cave or the forest?", "cave", "forest")
+        choice = control.safeInput("\nWhere do you want to explore?\nThe cave or the forest?", "cave", "forest")
         if choice == "cave":
           break
         elif choice == "forest":
@@ -1461,6 +1482,7 @@ class story:
           x = mechanics.combat()
           hour += 1
           hunger += 1
+          if hour >= 24 or hunger >= 20: return
           if x == False:
             return
         break
@@ -1483,6 +1505,7 @@ class story:
 
       print(input("\nHit enter to continue"))
       control.timeKeeping()
+      if hour >= 24 or hunger >= 20: return
       control.clear()
       
       #Event 7b
@@ -1520,7 +1543,7 @@ class story:
         time.sleep(1)
   
       control.storyLine("You wake up in the healer's house, covered in bandages.", 3)
-      if day < 1:
+      if day > 1:
         control.storyLine("You look at your hand and no longer see the watch.", 3)
         control.storyLine("It worked! The day didn't restart!", 3)
   
@@ -1811,8 +1834,14 @@ titleScreen()
 
 #Makes it so that when a function breaks out of the code because of death or a day restart, the day restarts
 deathCountOld = 0
-while deathCount > deathCountOld or hunger == 20 or hour == 24:
-    deathCountOld += 1
+while deathCount > deathCountOld or hunger >= 20 or hour >= 24:
+    if deathCount > deathCountOld:
+      deathCountOld += 1
+    elif hunger >= 20:
+      deathCount += 1
+      deathCountOld += 1
+    else:
+      restarts += 1
     control.clear()
     mechanics.dayRestart()
      
