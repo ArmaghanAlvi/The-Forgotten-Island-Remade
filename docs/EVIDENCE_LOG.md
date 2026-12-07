@@ -222,3 +222,99 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Owner (decision). Claude (chat) edited the roadmap and Breakdown 1.
 - **Evidence:** `claude/ENGL290_Final_Project_Roadmap.md` (Stage 10, D23) and Breakdown 1 v6 (item P-8), in the claude.ai project.
 - **Why it matters:** It separates what the submission rests on from what will be done in time for the presentation.
+
+### 2026-12-06 — Ticket B owner check: `?arg=bugfix` refused on the local terminal
+- **What:** With `make serve-terminal` running, the owner opened `http://localhost:7681/?arg=bugfix`
+  and saw "isn't available yet", as expected.
+- **Who did the work:** Owner.
+- **Evidence:** The owner's report.
+- **Why it matters:** The launcher refuses versions that aren't ready in a real browser terminal,
+  not only when run from the command line.
+
+### 2026-12-06 — B1-CC-C Part C1: `docs/RUNTIME_CONSTRAINTS.md`
+- **What:** Claude Code created `docs/RUNTIME_CONSTRAINTS.md` from the ticket's draft and filled
+  each Verified cell only from existing log entries and `server/launch.py`. One Detail was changed,
+  on the owner's decision: the draft said "~135 columns needed for the widest original art", but
+  Part A2 measured one New Beginnings row at 178 columns, so the Width row now reads "~135 columns
+  for most of the original art; one New Beginnings row needs 178 columns". Full playthroughs are
+  deferred, so the rows that depend on them (threads, width and exit behaviour in the browser,
+  latency, tracebacks in the browser) say `pending (deferred playthrough)`. Interpreter, Packages
+  and Files in the container are `pending (C2 Docker)`; `/tmp` being wiped on restart is
+  `pending (3d deploy)`. Network is recorded as a rule rather than a tested property, multi-file
+  imports as not tested yet, and the 10-player cap as set by `-m 10` but not exercised. There are no
+  owner playthrough notes in `docs/evidence/playthroughs/` yet, so no rows were added from them.
+- **Who did the work:** Claude Code (ticket B1-CC-C, Part C1); owner (Width wording decision)
+- **Evidence:** `docs/RUNTIME_CONSTRAINTS.md`
+- **Why it matters:** this is the rulebook every later version has to fit, so it only claims what
+  has been checked, and it shows what is still waiting on the deferred playthroughs and the deploy.
+
+### 2026-12-06 — B1-CC-C Part C2: Docker image
+- **What:** Claude Code added `Dockerfile`, `.dockerignore` and the `make docker-build` /
+  `make docker-run` targets, then built and tested the image locally (Docker 29.5.3, Apple Silicon).
+  The reference `Dockerfile` failed: `apt-get install ttyd` → "Unable to locate package ttyd",
+  because `python:3.12-slim` is now based on Debian 13 (trixie), which has no ttyd package
+  (`apt-cache policy ttyd` is empty on both arm64 and amd64). As the ticket's fallback says, the
+  apt line was replaced with ttyd's official release binary: version 1.7.7 (the latest release,
+  the same as the owner's Homebrew ttyd), `ttyd.x86_64` or `ttyd.aarch64` picked by `TARGETARCH`,
+  checked against the SHA-256 in that release's `SHA256SUMS`, and made executable. The rest of
+  the `Dockerfile` is as given. Three lines were added to `.dockerignore`: `scratch` (owner's
+  decision) and `CLAUDE.md` and `.claude` (owner's optional tidy-up).
+  Results: `ttyd --version` → `ttyd version 1.7.7-40e79c7` (new enough for `-W`, which needs
+  1.7.0 or later); `python3 --version` → `Python 3.12.16`; `which clear` → `/usr/bin/clear`;
+  `/app/site` holds only `versions.json`, and `/app` has no `docs/`, `.git/`, `snapshots/`,
+  `scratch/`, `CLAUDE.md` or `.claude/`; `touch /app/original-version/x` → "Permission denied",
+  then `whoami` → `player`; `touch /tmp/x` works; `pip list` shows only `pip 25.0.1`. Detached run
+  on `-p 7681:8080`: `curl` → 200 `text/html`, `docker ps` showed the container still up, and
+  ttyd's log showed `check origin: true`, `allow url arg: true`, `max clients: 10`. Extra check:
+  `http://localhost:7681/?arg=original` in the Claude desktop app's built-in browser opened the
+  websocket with `-O` set and reached the "Auto, or Manual" prompt (this isn't the owner's
+  play-to-the-first-menu check). Extra amd64 check: `docker build --platform linux/amd64` worked
+  under emulation, and that image's `ttyd --version` → `1.7.7-40e79c7` (`uname -m` → `x86_64`).
+  The test container and the `:amd64` image were removed. No image was pushed anywhere.
+- **Who did the work:** Claude Code (ticket B1-CC-C, Part C2); owner (`.dockerignore` decisions)
+- **Evidence:** `Dockerfile`, `.dockerignore`, `Makefile`; build logs in `scratch/docker-build.log`
+  and `scratch/docker-build-amd64.log` (not committed).
+- **Why it matters:** the deployed interpreter, file permissions and installed packages that
+  `docs/RUNTIME_CONSTRAINTS.md` claims are now checked in the real image. It also shows the
+  reference setup already needed a change: the ttyd package it relied on is gone from Debian 13.
+
+### 2026-12-06 — B1-CC-C Part C3: Fly.io app created and configured (not deployed)
+- **What:** Claude Code checked `fly version` (v0.5.27) and `fly auth whoami` (logged in), read
+  `fly launch --help`, then ran, with no terminal and no answers fed in:
+  `fly launch --no-deploy --name the-forgotten-island --region iad --dockerfile Dockerfile --org
+  personal --no-db --no-redis --no-object-storage --no-github-workflow --ha=false`. It didn't
+  prompt; it created the app `the-forgotten-island` (the owner's first choice, so the backup name
+  wasn't needed) and wrote `fly.toml`. No other file was created or changed (checked by SHA-256
+  before and after). `fly.toml` already had the ticket's values except memory, which `fly launch`
+  set to `1gb`; Claude Code changed it to `256mb` and kept the rest (`[build] dockerfile`,
+  `processes = ['app']`, `cpu_kind = 'shared'`, `cpus = 1`). `fly config validate` (and
+  `--strict`) → valid; no secrets, tokens or env values in `fly.toml`. Added `make deploy-terminal`
+  as `fly deploy --ha=false` rather than the ticket's `fly deploy`, on the owner's decision: flyctl
+  now starts a new app on two machines by default, while the runtime constraints (max 10 players,
+  shared `/tmp`) and the cost estimate assume one. It was not run. `site/config.js` now points at
+  `https://the-forgotten-island.fly.dev`. `fly status` shows the app with hostname
+  `the-forgotten-island.fly.dev` and image `-`; `fly machines list` → "No machines are available";
+  `fly ips list` is empty.
+- **Who did the work:** Claude Code (ticket B1-CC-C, Part C3); owner (app name, `--ha=false`)
+- **Evidence:** `fly.toml`, `Makefile`, `site/config.js`; `scratch/fly-launch.log` (not committed).
+- **Why it matters:** the app exists on the owner's account, but nothing runs or costs money until
+  the owner deploys it. No image, machine or IP means no deploy happened.
+
+### 2026-12-06 — B1-CC-C Part C2 correction: container serve test repeated on port 7682
+- **What:** During the final checks, Claude Code found the owner's own `make serve-terminal` (local
+  ttyd, IPv4 `*:7681`, started 22:29 in the owner's terminal) running during the Part C2 detached
+  run, which also used host port 7681. So the C2 entry's `curl` 200 and the built-in-browser
+  `?arg=original` result can't be credited to the container for certain. (`docker ps` showing it
+  up, and the ttyd settings read from `docker logs`, are unaffected.) Claude Code reran the test
+  on the free port 7682 (`docker run -d -p 7682:8080 forgotten-island-term`): `curl` to
+  `127.0.0.1:7682` and `localhost:7682` → 200 `text/html`, and both requests appear in the
+  container's log. In the built-in browser, `http://localhost:7682/?arg=original` reached the
+  "Auto, or Manual" prompt with no console errors. The container log shows `check origin: true`,
+  `WS /ws … clients: 1` and `started process`, and `/usr/local/bin/python3 -W
+  ignore::SyntaxWarning /app/original-version/main.py` was running inside the container. Container
+  stopped and removed. The owner's two servers were left running. The `docker run` checks behind
+  the Interpreter, Packages and Files rows ran inside the container and aren't affected.
+- **Who did the work:** Claude Code (ticket B1-CC-C, Part C2 follow-up)
+- **Evidence:** the commands and results above; `docker logs` of the retest container (not kept).
+- **Why it matters:** the C2 serve result now rests on a test that could only have reached the
+  container, and the record shows the first attempt was ambiguous.

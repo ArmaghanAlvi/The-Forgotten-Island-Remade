@@ -1,4 +1,4 @@
-.PHONY: snapshot snapshot-dry-run check-original play-local serve-terminal site serve-site
+.PHONY: snapshot snapshot-dry-run check-original play-local serve-terminal site serve-site docker-build docker-run deploy-terminal
 
 # Zip the current state of the project (committed or not) into
 # snapshots/snapshot-NN.zip, leaving out secrets and junk files.
@@ -41,3 +41,14 @@ site:
 # Serve the start screen locally. Open http://localhost:8000
 serve-site: site
 	python3 -m http.server 8000 --directory site
+
+# Build the terminal-server image and run it locally on http://localhost:7681
+docker-build:
+	docker build -t forgotten-island-term .
+
+docker-run: docker-build
+	docker run --rm -p 7681:8080 forgotten-island-term
+
+# Deploy the terminal server to Fly.io (the owner runs this, not Claude Code).
+deploy-terminal:
+	fly deploy --ha=false

@@ -1,0 +1,11 @@
+.git
+snapshots
+docs
+site/*
+!site/versions.json
+**/__pycache__
+*.zip
+.DS_Store
+scratch
+CLAUDE.md
+.claude

@@ -4,4 +4,4 @@
 window.TERMINAL_URL =
   location.hostname === "localhost" || location.hostname === "127.0.0.1"
     ? "http://localhost:7681"
-    : "https://YOUR-APP-NAME.fly.dev";
+    : "https://the-forgotten-island.fly.dev";
