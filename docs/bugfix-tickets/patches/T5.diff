@@ -1,0 +1,107 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -1135,6 +1135,7 @@
+       print(input("Hit enter to continue"))
+   
+       control.timeKeeping()
++      if hour >= 24 or hunger >= 20: return
+   
+       #Event 2
+       control.clear()
+@@ -1149,6 +1150,7 @@
+           control.storyLine("\nYou decide to stay on the beach for a little longer.\n", 2)
+           general.action()
+           control.timeKeeping()
++          if hour >= 24 or hunger >= 20: return
+           
+           control.storyLine("\nYou wonder if you should begin exploring.\n", 2)
+         else:
+@@ -1164,6 +1166,7 @@
+       if x == False:
+         return
+       control.timeKeeping() 
++      if hour >= 24 or hunger >= 20: return
+   
+       #Event 3
+       control.clear()
+@@ -1207,6 +1210,7 @@
+       choice = control.safeInput("Do you want to run or investigate", "run", "investigate")
+   
+       control.timeKeeping()
++      if hour >= 24 or hunger >= 20: return
+       
+       if choice == "run":
+         control.storyLine("\nYou turn around and flee. Its better that you don't get involved.", 3)
+@@ -1281,6 +1285,7 @@
+         
+         control.storyLine("You make it out of the village, but you hear shouts and footsteps thundering behind you.", 3)
+         control.timeKeeping()
++        if hour >= 24 or hunger >= 20: return
+         setting = "forest"
+         
+       else:
+@@ -1330,6 +1335,7 @@
+         control.storyLine("Once you can no longer hear your pursuer's footsteps, you keep running on your new path to the right.", 3)
+         control.storyLine("You eventually end up on an unfamilar beach", 3)
+         control.timeKeeping()
++        if hour >= 24 or hunger >= 20: return
+         setting = "beach"
+   
+       #Event 6a
+@@ -1416,6 +1422,7 @@
+         control.storyLine("However, there is still the issue of the time loop. All of this will be reset by the end of the day.", 3)
+         
+       control.timeKeeping()
++      if hour >= 24 or hunger >= 20: return
+   
+       #Event 5b
+       choice = control.safeInput("\nWhere do you want to go? To the forest, or the village?", "village", "forest")
+@@ -1436,6 +1443,7 @@
+           time.sleep(1)
+         control.storyLine("You thank the old man and leave the village.", 3)
+         control.timeKeeping()
++        if hour >= 24 or hunger >= 20: return
+       else:
+         pass
+   
+@@ -1448,6 +1456,7 @@
+         return
+   
+       control.timeKeeping()
++      if hour >= 24 or hunger >= 20: return
+   
+       #Event 6b
+       control.storyLine("Your fight brought you deeper into the forest.", 3)
+@@ -1462,6 +1471,7 @@
+           x = mechanics.combat()
+           hour += 1
+           hunger += 1
++          if hour >= 24 or hunger >= 20: return
+           if x == False:
+             return
+         break
+@@ -1484,6 +1494,7 @@
+ 
+       print(input("\nHit enter to continue"))
+       control.timeKeeping()
++      if hour >= 24 or hunger >= 20: return
+       control.clear()
+       
+       #Event 7b
+@@ -1812,8 +1823,14 @@
+ 
+ #Makes it so that when a function breaks out of the code because of death or a day restart, the day restarts
+ deathCountOld = 0
+-while deathCount > deathCountOld or hunger == 20 or hour == 24:
+-    deathCountOld += 1
++while deathCount > deathCountOld or hunger >= 20 or hour >= 24:
++    if deathCount > deathCountOld:
++      deathCountOld += 1
++    elif hunger >= 20:
++      deathCount += 1
++      deathCountOld += 1
++    else:
++      restarts += 1
+     control.clear()
+     mechanics.dayRestart()
+      

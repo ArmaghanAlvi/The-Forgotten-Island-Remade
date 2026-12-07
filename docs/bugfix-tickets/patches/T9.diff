@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -466,7 +466,7 @@
+           if weaponDMG >= 4 and armor >= 2 and ("Stone Knife" and "Stone Ax" and "Bow") in inventory:
+             print("You no longer have a need to craft.\n")
+             continue
+-          if (sticks > 0 and stone > 0) or turtleShell > 0 or sticks >= 4:
++          if (sticks > 0 and stone > 0) or turtleShell > 0 or sticks >= 4 or (sticks >= 2 and vines >= 2):
+             while True:
+               craft = control.safeInput("What do you want to craft? \nWooden Spear - requires 4 sticks \nStone Spear - requires 3 sticks + 3 stone \nStone Dagger (Weapon) - requires 1 sticks + 1 stone \nStone Knife (Tool)- requires 1 sticks + 1 stone \nStone Ax - requires 2 sticks + 2 stone \nBow - requires 2 sticks + 2 vines \nShell Armor - requires 8 turtleshell shards \nNote: You never know when a tool could come in handy...\n\nType " + "back" + " to go back", "wooden spear", "stone spear", "stone dagger", "stone knife", "stone ax", "bow", "shell armor", "back")
+               #Adds the crafted tool to the inventory. If you already have a better version, or already have the item it repromots what you want to craft. It then subtracts the resources used. 

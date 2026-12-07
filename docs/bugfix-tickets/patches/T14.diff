@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -472,7 +472,7 @@
+           break
+         elif choice == "craft":
+           #User chooses something to craft if they have crafting materials
+-          if weaponDMG >= 4 and armor >= 2 and ("Stone Knife" and "Stone Ax" and "Bow") in inventory:
++          if weaponDMG >= 4 and armor >= 2 and "Stone Knife" in inventory and "Stone Ax" in inventory and "Bow" in inventory:
+             print("You no longer have a need to craft.\n")
+             continue
+           if (sticks > 0 and stone > 0) or turtleShell > 0 or sticks >= 4 or (sticks >= 2 and vines >= 2):

@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -1266,7 +1266,7 @@
+       control.storyLine("You wake up, tied to a wooden pole, your head pounding.", 3)
+       control.storyLine("You are in a small village, with people in tribal clothing bustling about, doing their daily chores. Some cast you curious glances.", 3)
+       control.storyLine("You look to the center of the camp. A group of tribesmen seem to be constructing a large fire.", 3)
+-      control.storyLine("You feel around and you realize that the tribespeople took everything you had.");
++      control.storyLine("You feel around and you realize that the tribespeople took everything you had.", 3);
+       
+       if "Stone Knife" in inventory:
+         inventory = ("Stone Knife",)

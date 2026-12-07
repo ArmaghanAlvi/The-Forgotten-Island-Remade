@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -314,7 +314,7 @@
+       else:
+         #Fishing only works if they have a bow
+         print("You find a nearby stream that looks like it would be good for fishing.")
+-        if weapon == "Wooden Spear" or weapon == "Stone Spear" or weapon == "Bone Spear" or "Magic Spear":
++        if weapon == "Wooden Spear" or weapon == "Stone Spear" or weapon == "Bone Spear" or weapon == "Magic Spear":
+           #selects a random animal and defines the hunting words
+           animals = ("fish", "turtle")
+           ranimal = animals[random.randint(0,1)]

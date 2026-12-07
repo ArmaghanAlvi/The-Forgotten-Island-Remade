@@ -1,0 +1,13 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -227,8 +227,9 @@
+     print("\n  Materials:")
+     
+     #Prints each item in the tuple materials and pairs it with a value from the tuple materialsNum
++    counts = {"sticks": sticks, "stone": stone, "vines": vines, "turtleshell shards: ": turtleShell}
+     for i in range(len(materials)):
+-      print("    " + materials[i] + ": " + str(materialsNum[i]))
++      print("    " + materials[i] + ": " + str(counts[materials[i]]))
+   
+   def action():
+     #Between events the player can choose to do one of 3 things;     #rest, hunt, manage resources (one action)

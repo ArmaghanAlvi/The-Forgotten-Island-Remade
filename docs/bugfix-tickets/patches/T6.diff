@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -738,6 +738,8 @@
+ 
+           #Makes you win if eHp is less than or equal to 0 
+           if eHp <= 0:
++            weaponDMG -= focus
++            focus = 0
+               
+             print(f"You defeated the {rEnemy}!\n")
+             time.sleep(2)

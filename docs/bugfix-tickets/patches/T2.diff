@@ -1,0 +1,10 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -994,6 +994,7 @@
+     #Triggers the Insanity ending if the player's insanity level is too high
+     if insanityLevel >= 20:
+       endings.insanityEnding()
++      return
+     
+     #Prints a different story passage depending on how many deaths they've had
+     if deathCount == 1 and endingCount == 0:

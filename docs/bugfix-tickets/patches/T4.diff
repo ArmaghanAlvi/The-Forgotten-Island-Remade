@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -1454,7 +1454,7 @@
+       control.storyLine("You see a small cave enterance in a nearby rock face. There might be something useful in there.", 3)
+   
+       while True:
+-        choice == control.safeInput("\nWhere do you want to explore?\nThe cave or the forest?", "cave", "forest")
++        choice = control.safeInput("\nWhere do you want to explore?\nThe cave or the forest?", "cave", "forest")
+         if choice == "cave":
+           break
+         elif choice == "forest":

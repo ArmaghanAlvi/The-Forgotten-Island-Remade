@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -788,7 +788,7 @@
+         #Heal
+         elif choice == "heal":
+           if invArmor == "Magic Tunic":
+-            heal += 3
++            heal = 5
+   
+           if hp == initialHp:
+             printHeal = 0

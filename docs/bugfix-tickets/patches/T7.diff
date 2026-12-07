@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -728,7 +728,7 @@
+           if eHp <= 0:
+             eHp = 0 
+           
+-          if eBlock == 0:
++          if eBlock + eArmor == 0:
+             print(f"You attacked the {rEnemy}. The {rEnemy} has {eHp}/{initialeHp} hp remaining.\n")
+           elif eBlock + eArmor < weaponDMG:
+             print(f"You attacked the {rEnemy}. The {rEnemy} blocked {eBlock+eArmor} damage, and has {eHp}/{initialeHp} hp remaining.\n")

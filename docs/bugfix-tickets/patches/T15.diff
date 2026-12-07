@@ -1,0 +1,11 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -1543,7 +1543,7 @@
+         time.sleep(1)
+   
+       control.storyLine("You wake up in the healer's house, covered in bandages.", 3)
+-      if day < 1:
++      if day > 1:
+         control.storyLine("You look at your hand and no longer see the watch.", 3)
+         control.storyLine("It worked! The day didn't restart!", 3)
+   

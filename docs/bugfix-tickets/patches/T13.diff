@@ -1,0 +1,17 @@
+--- a/bugfix-version/main.py
++++ b/bugfix-version/main.py
+@@ -403,6 +403,14 @@
+           hunger = 0
+   
+         #Tells the player how hungry they are
++        if hunger >= 15:
++          hungerStatus = "Starving"
++        elif hunger >= 10 and hunger < 15:
++          hungerStatus = "Hungry"
++        elif hunger >= 5 and hunger < 10:
++          hungerStatus = "Moderately Hungry"
++        else:
++          hungerStatus = "Full"
+         print("You are: " + hungerStatus)
+         break
+         

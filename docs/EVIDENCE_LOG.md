@@ -439,3 +439,83 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** `ls -A ~/cc-walkthrough`; `shasum -a 256 ~/cc-walkthrough/main.py`; the commands above.
 - **Why it matters:** six repo docs reveal the known bugs, so a walkthrough run inside the repo
   would start out knowing the answers. The folder gives it the game and nothing else.
+
+### 2026-12-07 — Bug-fix walkthrough (isolated) and ticket decisions
+- **What:** A separate Claude Code session read and ran `main.py` in `~/cc-walkthrough` (a folder
+  holding only `main.py`, D31) and wrote `WALKTHROUGH.md` and `TICKETS.md`. Session facts (owner's
+  report): started 03:46, finished 03:52 (about 5½ min); model Opus 5.5; CLI 2.1.332; launched with
+  `ENABLE_CLAUDEAI_MCP_SERVERS=false claude --strict-mcp-config --model claude-opus-5-5
+  --permission-mode auto`; interventions: none. What was loaded in that session: not checked by the
+  owner. The imported transcript records (read by Claude Code, not checked by the owner): model
+  `claude-opus-5-5`, version 2.1.332; the easel plugin's MCP instructions; a skill listing of 34
+  entries (13 `anthropic-skills:*`, 2 `cowork-plugin-management:*`, 19 others); tools used: only
+  Bash, Read and Write. Tickets: 15 (1 crash, 12 broken logic, 2 intent guess); 14 confirmed by
+  running code, 1 by reading (T14); 16 more items considered but not ticketed. The owner approved
+  all 15 (none of the 16 promoted) and stated what was meant for the two intent guesses: T5 "If the
+  day ends by time, then it is supposed to restart. When hunger hits 20, that's supposed to count as
+  a death."; T15 "Those lines are supposed to show if the player has looped at least once by now."
+  Claude Code copied the records into the repo unchanged and wrote `DECISIONS.md`.
+- **Who did the work:** Claude Code (walkthrough session, tickets); Owner (decisions); Claude Code
+  (ticket B2-CC-C, records)
+- **Evidence:** `docs/bugfix-tickets/TICKETS.md`, `WALKTHROUGH.md`, `DECISIONS.md`;
+  `docs/evidence/transcripts/walkthrough-transcript.jsonl` (the raw session log; the owner asked for
+  the `.jsonl` instead of the `.txt` the ticket named, which doesn't exist); the session's test
+  scripts `harness.py`, `tests.py`, `t2.py` in `docs/evidence/walkthrough-scratchpad/` (its game
+  copy `main_copy.py`, output `out.txt` and `__pycache__` were left out). All copies are
+  byte-identical to their sources (`cmp`).
+- **Why it matters:** the fix list came from an AI session that saw only the game, and the owner
+  made every decision, including what the two ambiguous mechanics were meant to do.
+
+### 2026-12-07 — Bug fixes applied (Stage 4)
+- **What:** Claude Code applied the 15 approved tickets to `bugfix-version/main.py`, in ID order,
+  one at a time, each saved as `docs/bugfix-tickets/patches/T<n>.diff` (final-file lines in
+  brackets):
+  - T1 Branch 1 crash: 1269 [1285]
+  - T2 Insanity "quit" starts a new day: after 996 [1008]
+  - T3 running from the final boss: 706 [715]
+  - T4 Event 6b choice ignored: 1456 [1477]
+  - T5 end-of-day / hunger-20: 11 checks after the `timeKeeping` calls and line 1463, and the main
+    loop 1814–1815 [1149–1508, 1837–1844]. Follows the owner's intent, not the ticket: hunger 20 is
+    a death, the end of the day is a restart.
+  - T6 focused kill raises attack: after 740 [750–751]
+  - T7 armored enemy healed: 731 [740]
+  - T8 Magic Tunic heal grows: 789 [800]
+  - T9 Bow gate: 469 [478]
+  - T10 Stone Dagger without stone: 473 [482]
+  - T11 fishing without a spear: 317 [318]
+  - T12 inventory counts: 230–231 [230–232]
+  - T13 stale hunger status: before 405 [406–413]
+  - T14 "no longer need to craft": 466 [475]
+  - T15 "It worked!" lines: 1523 [1546]
+  In all: 42 lines added, 13 removed. Other differences from the tickets' text: T1 keeps the line's
+  trailing `;`; T5 doesn't add `hunger` to `startStory`'s `global` lines (offered "for clarity"
+  only). Checks after every ticket: `py_compile` on a temp copy (all OK); the walkthrough's test
+  scripts adapted in `scratch/` to a temp copy, each showing the bug before and fixed after; the
+  route bot on the routes the ticket touches, seeds 1–3. Applied in order, the 15 diffs give
+  exactly the working file, and `ALL_FIXES.diff` = `git diff bugfix-version/main.py`. The editing
+  tool dropped trailing spaces on two lines (T6, T10); Claude Code restored them and regenerated
+  those two diffs.
+  **Matrix** (`make bot-matrix DIR=bugfix-version`, Python 3.14.2) vs the unfixed file: Route B
+  1–6 CRASH → DAY RESTART (T1). Route A 3 and 8 New Beginnings → Insanity after 5 deaths; A 9 and
+  12 still New Beginnings, deaths 0 → 2 and 1 → 2. All four change at T8 (bisected per ticket):
+  before T8 the bot's Magic Tunic heals reached 8, 11 and 14 HP. Every other row unchanged; no
+  change that a ticket doesn't explain.
+  **Runtime fit** (`docs/RUNTIME_CONSTRAINTS.md`): imports are still only `os`, `random`,
+  `threading`, `time` (standard library); no `open`/write/mkdir/remove calls, so nothing is
+  written into its own folder; the entry is still `main.py`, the only file in `bugfix-version/`.
+  The owner chose to apply all fixes without per-ticket pauses and to review the combined diff in a
+  chat before committing (D42).
+- **Who did the work:** Claude Code (ticket B2-CC-C), approvals by Owner
+- **Evidence:** `docs/bugfix-tickets/APPLIED.md`, `patches/T1.diff`–`T15.diff`, `ALL_FIXES.diff`;
+  matrix outputs and adapted tests in `scratch/b2c/` (not committed).
+- **Why it matters:** this is the baseline every remake is compared against; each fix is traceable
+  to one approved ticket, and the route changes are traced to the ticket that caused them.
+
+### 2026-12-07 — Walkthrough tickets vs parked observations
+- **What:** All 6 parked bugs were ticketed by the walkthrough (T1, T3, T4, T11, T14, T15); 0 were
+  considered but not ticketed, 0 missed. 9 of the 15 tickets (T2, T5, T6, T7, T8, T9, T10, T12,
+  T13) are not in the parked list.
+- **Who did the work:** Claude Code (ticket B2-CC-C)
+- **Evidence:** `docs/bugfix-tickets/COMPARISON_WITH_PARKED.md`; `docs/notes/PARKED_OBSERVATIONS.md`
+- **Why it matters:** shows what an isolated AI walkthrough found compared with the earlier
+  inventory reading (D11).
