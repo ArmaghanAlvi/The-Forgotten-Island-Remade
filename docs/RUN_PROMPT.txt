@@ -1,0 +1,8 @@
+This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.
+
+- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.
+- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.
+- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.
+- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.
+
+It will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.

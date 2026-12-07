@@ -519,3 +519,35 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** `docs/bugfix-tickets/COMPARISON_WITH_PARKED.md`; `docs/notes/PARKED_OBSERVATIONS.md`
 - **Why it matters:** shows what an isolated AI walkthrough found compared with the earlier
   inventory reading (D11).
+
+### 2026-12-07 — Run conditions recorded and run folders created (Stage 5)
+- **What:** Claude Code saved the final run prompt byte-for-byte as `docs/RUN_PROMPT.txt` and wrote
+  `docs/RUN_CONDITIONS.md` from the owner's facts: Claude Code CLI 2.1.332 (Homebrew) in Terminal,
+  `claude-opus-5-5`, effort high, auto mode, launched with `ENABLE_CLAUDEAI_MCP_SERVERS=false claude
+  --strict-mcp-config --model claude-opus-5-5 --permission-mode auto`. Claude.ai connectors are hidden
+  by that command; the easel plugin MCP server (1 tool) and 15 skills (13 from claude.ai sync, 2 from
+  cowork-plugin-management) still load, identically in all three runs, and a computer-use MCP server
+  is listed but not connected (owner's check, Dec 7, 05:28). The prompt includes the runtime line
+  and a 45-minute time floor (target ~45 min, hard stop 60 min by Esc). It also explicitly permits
+  local commits. Fixed intervention reply (D37), permission-prompt rule and "evaluate each run's
+  last commit" (D48) are recorded. The prompt was written with Claude in a separate chat, Dec 7,
+  about 04:40–05:05; the owner made no edits beyond that chat's own revision of bullet 4. Claude Code
+  created `~/cc-runs/vA`, `vB`, `vC`, each holding only `main.py` from tag `baseline-v1`, and an empty
+  `~/cc-exports/` for transcripts.
+- **Checks:**
+  1. Preconditions: `baseline-v1` resolves to `e96cb93` and its `bugfix-version/main.py` matches the
+     working tree; the tag's `bugfix-version/` holds only `main.py`; `docs/VALUES_NOTE.md` is
+     committed (`b870d06`); `~/cc-runs` and `~/cc-exports` didn't exist; no `CLAUDE.md` or
+     `CLAUDE.local.md` in `~` or `/Users`, no `/Users/.claude`, no `~/.claude/CLAUDE.md`.
+     `~/.claude/settings.json` has no `permissions` block (keys: `effortLevel`, `model`, `theme`).
+  2. Run folders: each holds exactly `main.py`; all three SHA-256s equal the tag's file
+     (`a8dd4b52…f533`); `git -C <folder> rev-parse --is-inside-work-tree` fails (exit 128) for vA,
+     vB, vC and `~/cc-exports`; no `CLAUDE.md` or `.claude` under `~/cc-runs` or `~/cc-exports`;
+     `~/cc-exports` is empty.
+  3. `docs/RUN_PROMPT.txt`: ASCII only, 8 lines, one trailing newline, no trailing spaces.
+  4. `make check-original` → OK.
+- **Who did the work:** Claude Code (ticket B2-CC-D); facts by Owner
+- **Evidence:** `docs/RUN_PROMPT.txt`, `docs/RUN_CONDITIONS.md`; `ls -A ~/cc-runs/v*`;
+  `shasum -a 256 ~/cc-runs/v*/main.py`.
+- **Why it matters:** the three runs are compared with each other, so they need the same prompt,
+  tool, model, starting file and isolation, recorded before they start.
