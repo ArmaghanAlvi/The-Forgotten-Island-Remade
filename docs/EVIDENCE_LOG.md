@@ -318,3 +318,37 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** the commands and results above; `docker logs` of the retest container (not kept).
 - **Why it matters:** the C2 serve result now rests on a test that could only have reached the
   container, and the record shows the first attempt was ambiguous.
+
+### 2026-12-07 — Docker image checked locally (3c)
+- **What:** The owner ran the local container and opened `http://localhost:7681/?arg=original`.
+  It reached the first action menu. `-O` did not have to be removed from the Dockerfile's `CMD`.
+- **Who did the work:** Owner (checks); Claude Code (ticket B1-CC-E) (writing the entry)
+- **Evidence:** The owner's report (the facts block in ticket B1-CC-E, confirmed by the owner).
+- **Why it matters:** The image from ticket C runs the original as built, with check-origin on.
+
+### 2026-12-07 — Terminal server deployed to Fly.io (3d)
+- **What:** The terminal server is deployed at https://the-forgotten-island.fly.dev/. The title
+  screen loaded. Cold start after idle: not checked. Whether `fly status` showed the machine
+  stopped after idle: not checked. Hunt latency test deferred to Stage 10 (D23).
+- **Who did the work:** Owner (checks); Claude Code (ticket B1-CC-E) (writing the entry)
+- **Evidence:** The owner's report (the facts block in ticket B1-CC-E, confirmed by the owner).
+- **Why it matters:** The original now runs on the public terminal server. Cold start, idle stop
+  and latency are still unmeasured.
+
+### 2026-12-07 — Start screen deployed to Netlify (3e)
+- **What:** The start screen is deployed at https://the-forgotten-island-remade.netlify.app. Play
+  loaded the game in the frame. No Mixed Content error. Page shows placeholder wording until
+  Stage 10c (D23).
+- **Who did the work:** Owner (checks); Claude Code (ticket B1-CC-E) (writing the entry)
+- **Evidence:** The owner's report (the facts block in ticket B1-CC-E, confirmed by the owner).
+- **Why it matters:** The static start screen and the Fly terminal server work together over HTTPS.
+
+### 2026-12-07 — Deployed end-to-end checks (3f)
+- **What:** In a private window, on the deployed site: the game reached the first action menu;
+  the placeholder versions were disabled; `?arg=bugfix` on the Fly URL was refused; Restart gave
+  a fresh opening. Title art on a laptop-sized window: fits. Anything odd: none. Deployed Route C
+  to the day restart deferred to Stage 10 (D23).
+- **Who did the work:** Owner (checks); Claude Code (ticket B1-CC-E) (writing the entry)
+- **Evidence:** The owner's report (the facts block in ticket B1-CC-E, confirmed by the owner).
+- **Why it matters:** The deployed site passes the smoke-level checks that end Step 3. The full
+  deployed route is deferred.
