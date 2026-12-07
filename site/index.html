@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Forgotten Island</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title">The Forgotten Island</h1>
+    <p class="lede">Every version below starts from the same beach. Choose one to play.</p>
+  </header>
+
+  <main>
+    <section id="chooser" aria-label="Versions">
+      <div class="spectrum" aria-hidden="true">
+        <span id="spectrum-left"></span>
+        <span class="spectrum-line"></span>
+        <span id="spectrum-right"></span>
+      </div>
+      <div id="modes" class="modes"></div>
+      <p id="load-error" class="error" hidden></p>
+    </section>
+
+    <section id="player" hidden aria-label="Game">
+      <div class="player-bar">
+        <h2 id="now-playing"></h2>
+        <div class="player-actions">
+          <button type="button" id="restart">Restart this version</button>
+          <button type="button" id="back">Back to versions</button>
+        </div>
+      </div>
+      <p class="hint">Click inside the terminal before typing.</p>
+      <div class="player-body">
+        <div id="terminal-slot" class="terminal-slot"></div>
+        <aside id="about" class="about" aria-label="About this version"></aside>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

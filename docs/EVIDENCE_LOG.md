@@ -137,3 +137,44 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** route-check table in the Part A3 entry above (Route A seeds 1, 4, 10 hit the
   Insanity Ending); `main.py` line 999 (italic text only when `deathCount == 1`).
 - **Why it matters:** the protocol now says what to do in the two random cases the bot found.
+
+### 2026-12-06 — B1-CC-B Part B1: launcher, manifest, `make serve-terminal`
+- **What:** Claude Code added `server/launch.py` and `site/versions.json` exactly as given in
+  the ticket (no changes) and a `make serve-terminal` target that runs ttyd on port 7681.
+  Launcher tests (Python 3.14.2, macOS): `bugfix` and `'nonsense; rm -rf /'` → "isn't available
+  yet", exit 1. Path escape (temp copy of the layout, never the real manifest): `"folder":
+  "../../etc", "entry": "passwd"` → "files are missing", exit 1. From that temp folder the path
+  doesn't reach a real file, so a second entry that does resolve to an existing
+  `/private/etc/passwd` was also tried: also refused, exit 1. `printf 'manual\n' | python3
+  server/launch.py` (3 s `perl alarm` wrapper) → output starts with `ESC[3J ESC[H ESC[2J` and the
+  title art, no `SyntaxWarning`; it ended with `EOFError` at "Hit enter to start the game"
+  because piped stdin ran out. Session limit (temp copy, `SESSION_LIMIT = 1`, stdin held open) →
+  killed by SIGALRM after 1.05 s (shell exit status 142). Through ttyd 1.7.7: every flag,
+  including `-W`, accepted; `curl http://localhost:7681/` → 200 `text/html`; ttyd stopped.
+- **Who did the work:** Claude Code (ticket B1-CC-B, Part B1)
+- **Evidence:** `server/launch.py`, `site/versions.json`, `Makefile`; test commands and output
+  in Claude Code's report (temp copies deleted afterwards).
+- **Why it matters:** the launcher is the one place the web-only runtime settings live, and it
+  only starts versions the manifest marks `"ready"`, so the URL can't run anything else.
+
+### 2026-12-06 — B1-CC-B Part B2: start screen, `make site`, `make serve-site`
+- **What:** Claude Code added `site/index.html`, `site/style.css`, `site/app.js` and
+  `site/config.js` exactly as given in the ticket (`YOUR-APP-NAME` placeholder left in place) and
+  the `make site` / `make serve-site` targets. `node --check` passes for both JS files (Node
+  24.14.1). After `make site`, `site/downloads/the-forgotten-island-original.py` has the same
+  SHA-256 as `original-version/main.py` (`55da3d85…7dfa`) and is gitignored. No Playwright was
+  installed, so the page was checked in the Claude desktop app's built-in browser, with
+  `make serve-site` and `make serve-terminal` running: 4 mode cards; only Original's "Play"
+  enabled (the other 5 buttons say "(not made yet)" and are disabled); clicking Play creates one
+  iframe with `src` = `http://localhost:7681/?arg=original`, and the game's title screen loaded
+  in it; the About panel shows the summary and a "Download the original .py file" link
+  (`downloads/the-forgotten-island-original.py`, with `download`); Restart replaces the iframe;
+  Back removes it and shows the cards again; no console errors (one ttyd warning from inside the
+  iframe: "maybe unknown option: arg=original, treating as string"). Game processes seen during
+  this: one after Play; after Restart still one, with a new PID; none after Back. Both servers
+  stopped.
+- **Who did the work:** Claude Code (ticket B1-CC-B, Part B2)
+- **Evidence:** `site/`, `Makefile`; test output in Claude Code's report.
+- **Why it matters:** the start screen reads the same manifest as the launcher, so adding a
+  version later is one edit. The process counts suggest ttyd ends a game when its iframe goes
+  away; the owner's two-tab disconnect check is still to do.

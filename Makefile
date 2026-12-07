@@ -1,4 +1,4 @@
-.PHONY: snapshot snapshot-dry-run check-original play-local
+.PHONY: snapshot snapshot-dry-run check-original play-local serve-terminal site serve-site
 
 # Zip the current state of the project (committed or not) into
 # snapshots/snapshot-NN.zip, leaving out secrets and junk files.
@@ -24,3 +24,20 @@ check-original:
 # usage: make play-local ROUTE=A|B|C [RUN=2]
 play-local:
 	@ROUTE="$(ROUTE)" RUN="$(RUN)" bash scripts/play-local.sh
+
+# Run the browser terminal locally. Open http://localhost:7681/?arg=original
+serve-terminal:
+	ttyd -p 7681 -W -a -m 10 \
+		-t disableLeaveAlert=true -t disableReconnect=true -t fontSize=14 \
+		-t titleFixed="The Forgotten Island" \
+		python3 server/launch.py
+
+# Copy in the files the static site needs that live outside site/.
+site:
+	@mkdir -p site/downloads
+	@cp original-version/main.py site/downloads/the-forgotten-island-original.py
+	@echo "site/ is ready to serve or deploy."
+
+# Serve the start screen locally. Open http://localhost:8000
+serve-site: site
+	python3 -m http.server 8000 --directory site

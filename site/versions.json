@@ -1,0 +1,104 @@
+{
+  "title": "The Forgotten Island",
+  "spectrum": { "left": "More human control", "right": "More AI control" },
+  "modes": [
+    {
+      "id": "original",
+      "label": "Original",
+      "blurb": "The game as I wrote it in 2022, unchanged.",
+      "versions": ["original"]
+    },
+    {
+      "id": "repaired",
+      "label": "Repaired",
+      "blurb": "Bug fixes only. Claude Code drafted each fix and I approved it.",
+      "versions": ["bugfix"]
+    },
+    {
+      "id": "directed",
+      "label": "Directed",
+      "blurb": "Remade with Claude Code, with me making the decisions.",
+      "versions": ["collab"]
+    },
+    {
+      "id": "autonomous",
+      "label": "Autonomous",
+      "blurb": "Claude Code working alone from one message, run three times.",
+      "versions": ["vA", "vB", "vC"]
+    }
+  ],
+  "versions": [
+    {
+      "id": "original",
+      "label": "Original",
+      "folder": "original-version",
+      "entry": "main.py",
+      "status": "ready",
+      "summary": "Written on repl.it in 2022. Runs here byte-for-byte unchanged; the only differences are in the web terminal around it.",
+      "download": "downloads/the-forgotten-island-original.py",
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    },
+    {
+      "id": "bugfix",
+      "label": "Repaired",
+      "folder": "bugfix-version",
+      "entry": "main.py",
+      "status": "planned",
+      "summary": null,
+      "download": null,
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    },
+    {
+      "id": "collab",
+      "label": "Directed",
+      "folder": "collab-version",
+      "entry": "main.py",
+      "status": "planned",
+      "summary": null,
+      "download": null,
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    },
+    {
+      "id": "vA",
+      "label": "Run A",
+      "folder": "claude-version/vA",
+      "entry": "main.py",
+      "status": "planned",
+      "summary": null,
+      "download": null,
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    },
+    {
+      "id": "vB",
+      "label": "Run B",
+      "folder": "claude-version/vB",
+      "entry": "main.py",
+      "status": "planned",
+      "summary": null,
+      "download": null,
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    },
+    {
+      "id": "vC",
+      "label": "Run C",
+      "folder": "claude-version/vC",
+      "entry": "main.py",
+      "status": "planned",
+      "summary": null,
+      "download": null,
+      "labor": null,
+      "prompt": null,
+      "changes": []
+    }
+  ]
+}

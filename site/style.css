@@ -1,0 +1,104 @@
+:root {
+  --bg: #0f1412;
+  --panel: #18201c;
+  --line: #2c3a33;
+  --text: #e6ede8;
+  --muted: #9aaba2;
+  --accent: #d9b45a;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+header, main { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.5rem; }
+h1 { margin: 0 0 0.25rem; color: var(--accent); font-size: 1.8rem; }
+.lede, .hint, .muted { color: var(--muted); }
+.error { color: #f08a7e; }
+
+.spectrum {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+.spectrum-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--muted), var(--accent));
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+@media (max-width: 900px) { .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .modes { grid-template-columns: 1fr; } }
+
+.mode {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+}
+.mode h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
+.blurb { flex: 1; margin: 0 0 1rem; color: var(--muted); }
+.mode-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+button {
+  font: inherit;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0.35rem 0.8rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--accent); color: var(--bg); }
+button:disabled { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+
+.player-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.player-bar h2 { margin: 0; }
+.player-actions { display: flex; gap: 0.5rem; }
+
+/* Terminal gets the full width (the widest ASCII art is ~135 columns);
+   the About panel sits underneath it. */
+.player-body {
+  display: grid;
+  gap: 1rem;
+}
+
+.terminal-slot iframe {
+  width: 100%;
+  height: 75vh;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #000;
+}
+
+.about {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.about h3 { margin-top: 0; }
+.about h4 { margin: 1rem 0 0.25rem; color: var(--accent); }
+.about pre { white-space: pre-wrap; background: var(--bg); padding: 0.5rem; border-radius: 4px; }
+.about dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; margin: 0; }
+.about dt { color: var(--muted); }
+.about dd { margin: 0; }
+.about a { color: var(--accent); }
