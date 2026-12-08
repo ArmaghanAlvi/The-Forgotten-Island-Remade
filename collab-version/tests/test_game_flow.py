@@ -1,0 +1,222 @@
+"""Whole-game tests: ScriptedUI + fixed seeds drive game.flow.run from the intro."""
+import random
+import unittest
+
+from game import endings, flow
+from game.mechanics import ACTIONS, RECIPES, craft_disabled_reason
+from game.state import GameState
+from ui.plain import OutOfAnswers, ScriptedUI
+
+
+class RoutePlayer(ScriptedUI):
+    """Answers from a simple policy instead of a list, so a route survives RNG changes in
+    small fights. `route` is "fight" (branch 1) or "talk" (branch 2); "die" runs from the
+    tribe every day."""
+
+    WANTED = ("Stone Knife", "Stone Ax", "Stone Spear", "Wooden Spear", "Stone Dagger")
+
+    def __init__(self, route, last="Quit", limit=5000):
+        super().__init__()
+        self.route = route
+        self.last = last          # answer at the ending's quit/continue choice
+        self.limit = limit
+        self.asked = 0
+        self.focused = False
+
+    def _wanted_recipe(self):
+        st = self.state
+        for name in self.WANTED:
+            recipe = next(r for r in RECIPES if r.name == name)
+            if craft_disabled_reason(st, recipe):
+                continue
+            if recipe.kind == "item" and name not in st.inventory:
+                return recipe.label
+            if recipe.kind == "weapon" and st.weapon_dmg < recipe.value:
+                return recipe.label
+        return None
+
+    def _next_answer(self, kind, prompt, options, disabled):
+        self.asked += 1
+        if self.asked > self.limit:
+            raise OutOfAnswers("policy limit reached")
+        st = self.state
+        if kind == "hunt":
+            return "hit"
+        if kind == "combat":
+            if st.hp <= 8:
+                return "heal"
+            if st.weapon == "Magic Spear" and not self.focused:
+                self.focused = True
+                return "focus"
+            self.focused = False
+            return "attack"
+        if options == ACTIONS:
+            return "Rest" if st.hp <= 12 else "Manage resources"
+        if options == ["Collect resources", "Craft"]:
+            return "Craft" if "Craft" not in disabled and self._wanted_recipe() else "Collect resources"
+        if prompt == "What do you want to craft?":
+            return self._wanted_recipe() or "Back"
+        if options == ["Sticks", "Stone", "Vines"]:
+            m = st.materials
+            if m["vines"] < 4:
+                return "Vines"
+            return "Sticks" if m["sticks"] <= m["stone"] else "Stone"
+        if options == ["Hunt", "Fish"]:
+            return next(o for o in options if o not in disabled)
+        # story choices
+        if options == ["Beach", "Forest"]:
+            return "Forest"
+        if options == ["Left", "Right"]:
+            return "Left"
+        if options == ["Straight", "Right", "Left"]:
+            return "Right"
+        if options == ["Run", "Investigate"]:
+            return "Run" if self.route == "die" else "Investigate"
+        if options == ["Fight", "Talk"]:
+            return "Fight" if self.route == "fight" else "Talk"
+        if options == ["Village", "Forest"]:
+            return "Village"
+        if options == ["Cave", "Forest"]:
+            return "Cave"
+        if options in (["Quit", "Continue"], ["Quit", "Play again"]):
+            return self.last
+        raise AssertionError(f"policy has no answer for {prompt!r} {options}")
+
+
+def play(ui, seed, state=None):
+    random.seed(seed)
+    return flow.run(ui, state or GameState())
+
+
+class EndingTests(unittest.TestCase):
+    def test_escape_ending(self):
+        ui = RoutePlayer("fight")
+        state = play(ui, 1)
+        self.assertEqual(state.endings, {"escape"})
+        self.assertIn(("ocean",), ui.calls_named("set_scene"))
+        self.assertIn((True,), ui.calls_named("ending_mode"))
+        self.assertIn("You are home.", ui.output)
+        self.assertIn("You have unlocked 1/3 endings!", ui.output)
+        # ending_mode(True) comes before the ending's first line
+        names = [c[0] for c in ui.calls]
+        first_line = ui.calls.index(("story", ("You drift in the ocean for a while.", 3)))
+        self.assertEqual(names[first_line - 1], "ending_mode")
+
+    def test_new_beginnings_ending(self):
+        ui = RoutePlayer("talk")
+        state = play(ui, 2)
+        self.assertEqual(state.endings, {"new_beginnings"})
+        self.assertIn(("Guardian Beast", 100, 100), [args[:3] for args in ui.calls_named("combat_begin")])
+        self.assertIn((False,), ui.calls_named("combat_choose"))   # can't run from the boss
+        self.assertIn(("volcano",), ui.calls_named("set_scene"))
+        self.assertIn("You fall asleep immidiately, content.", ui.output)
+
+    def test_insanity_ending_after_five_restarts(self):
+        ui = RoutePlayer("die")
+        state = play(ui, 1)
+        self.assertEqual(state.endings, {"insanity"})
+        self.assertEqual(state.death_count + state.restarts, 5)
+        self.assertEqual(len(ui.calls_named("death")), 5)
+        self.assertEqual(state.insanity, 20)
+        delays = [args[1] for args in ui.calls_named("timed_line") if args[0] == "You don't know"]
+        self.assertEqual(delays, endings.insanity_delays())
+        self.assertEqual(len(delays), 100)
+        self.assertEqual(delays[0], 3.0)
+        self.assertAlmostEqual(delays[1], 2.7)
+        self.assertEqual(delays[-1], 0.05)
+
+    def test_continue_after_ending_resets_insanity_and_counts_nothing(self):
+        seen = []
+
+        class Recorder(RoutePlayer):
+            def set_scene(inner, scene):
+                if inner.state.endings and not seen:
+                    st = inner.state
+                    seen.append((scene, st.insanity, st.death_count, st.restarts, st.day))
+                return super().set_scene(scene)
+
+        ui = Recorder("talk", last="Continue", limit=400)
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 2)
+        self.assertIn("new_beginnings", ui.state.endings)
+        self.assertIn((False,), ui.calls_named("ending_mode"))
+        # first scene change after the ending: a new day at insanity 0 + 4, nothing counted
+        self.assertEqual(seen, [("beach", 4, 0, 0, 1)])
+        brace = ui.calls.index(("story", ("You brace yourself for what's about to happen.", 3)))
+        self.assertNotIn("death", [c[0] for c in ui.calls[brace:brace + 5]])
+
+    def test_play_again_keeps_endings_and_resets_state(self):
+        seen = []
+
+        class Recorder(RoutePlayer):
+            def set_scene(inner, scene):
+                if len(inner.state.endings) == 3 and not seen:
+                    st = inner.state
+                    seen.append((scene, st.death_count, st.restarts, st.day, st.insanity,
+                                 st.text_mode, set(st.endings)))
+                return super().set_scene(scene)
+
+        state = GameState(text_mode="manual", endings={"escape", "insanity"},
+                          death_count=3, restarts=2, insanity=8)
+        ui = Recorder("talk", last="Play again", limit=400)
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 2, state)
+        self.assertIn("You have unlocked all of the endings!", ui.output)
+        # play again: back to the intro with a clean state that keeps the endings
+        self.assertEqual(seen, [("beach", 0, 0, 1, 0, "manual", {"escape", "insanity", "new_beginnings"})])
+        self.assertGreaterEqual(ui.output.count("You seem to be on the beach of an island."), 2)
+
+
+class RestartTests(unittest.TestCase):
+    def test_starvation_counts_as_a_death(self):
+        state = GameState(hunger=19)
+        ui = ScriptedUI(["Rest", "Rest", "Rest"])
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 0, state)
+        self.assertEqual(state.death_count, 1)
+        self.assertEqual(state.restarts, 0)
+        self.assertEqual(len(ui.calls_named("death")), 1)
+        self.assertEqual(state.day, 2)
+        self.assertEqual(state.hunger, 10)
+        self.assertEqual(state.insanity, 4)
+        self.assertIn("Your eyes fly open and you get up with a startled cry.", ui.output)
+
+    def test_hour_24_restart_increments_restarts(self):
+        state = GameState(hour=22)
+        ui = ScriptedUI(["Rest", "Rest", "Rest"])
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 0, state)
+        self.assertEqual(state.restarts, 1)
+        self.assertEqual(state.death_count, 0)
+        self.assertEqual(len(ui.calls_named("death")), 1)
+        self.assertEqual(state.day, 2)
+        self.assertIn("You weren't here seconds ago.", ui.output)
+        # death() comes before the restart text
+        names = [c[0] for c in ui.calls]
+        self.assertLess(names.index("death"),
+                        ui.calls.index(("story", ("You wake up laying on sand.", 2))))
+
+    def test_story_death_then_restart(self):
+        # Event 3: running from the tribe kills you
+        ui = RoutePlayer("die", limit=60)
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 2)
+        self.assertGreaterEqual(ui.state.death_count, 1)
+
+
+class ActionMenuTests(unittest.TestCase):
+    def test_status_is_gone_from_the_action_menu(self):
+        ui = ScriptedUI(["Rest", "Rest", "Rest"])
+        with self.assertRaises(OutOfAnswers):
+            play(ui, 0)
+        action_menus = [args for args in ui.calls_named("menu") if args[0] == "What do you want to do?"]
+        self.assertEqual(len(action_menus), 3)
+        for title, options, disabled, _message in action_menus:
+            self.assertEqual(options, ["Rest", "Hunt", "Manage resources"])
+            self.assertNotIn("Status", options)
+            self.assertEqual(disabled, {"Hunt": "You need a spear or a bow"})
+        self.assertEqual(len(ui.calls_named("close_menu")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
