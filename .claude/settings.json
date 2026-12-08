@@ -1,14 +1,11 @@
 {
   "permissions": {
     "deny": [
-      "Bash(git add:*)",
-      "Bash(git commit:*)",
       "Bash(git tag:*)",
       "Bash(git push:*)",
       "Bash(git reset:*)",
       "Bash(git restore:*)",
       "Bash(git checkout:*)",
-      "Bash(git switch:*)",
       "Bash(git stash:*)",
       "Bash(git rebase:*)",
       "Bash(git merge:*)",
@@ -16,7 +13,14 @@
       "Bash(git mv:*)",
       "Bash(git clean:*)",
       "Bash(git config:*)",
-      "Edit(/original-version/**)"
+      "Edit(/original-version/**)",
+      "Edit(/bugfix-version/**)",
+      "Edit(/claude-version/**)",
+      "Edit(/site/**)",
+      "Edit(/server/**)"
     ]
+  },
+  "worktree": {
+    "baseRef": "head"
   }
 }
