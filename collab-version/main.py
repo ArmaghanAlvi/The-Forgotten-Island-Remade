@@ -92,7 +92,15 @@ ___) (___/\____) || (____/\| )   ( || )  \  || (__/  )
   print(""" -̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳
         
       How to play:
-You make choices depending on the given prompts during story events. However, there are a \nlot of other things you need to do to stay alive. There are many things you can do on the \nisland to help you survive. You can gather resources and craft tools and weapons to help you. \nYou can also fish and hunt for food. Make sure to check your status to check the state of \nyour health. \nIf you are ever confused about choices that you are given, type "help".\nGood Luck! \n\nTip: Pay attention to everything. There are many ways to lose, and only a few to win.
+You make choices depending on the given prompts during story events. However, there are a\n
+lot of other things you need to do to stay alive. There are many things you can do on the\n
+island to help you survive. You can gather resources and craft tools and weapons to help\n
+you. You can also fish and hunt for food. Make sure to check your status to check the state\n
+of your health.\n
+If you are ever confused about choices that you are given, type "help".\n
+Good Luck! 
+
+\n\nTip: Pay attention to everything. There are many ways to lose, and only a few to win.
  -̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳-̳
         
   """)

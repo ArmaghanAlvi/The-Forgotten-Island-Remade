@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/original-version/**)",
+      "Edit(/bugfix-version/**)",
+      "Edit(/claude-version/**)",
+      "Edit(/site/**)",
+      "Edit(/server/**)"
+    ]
+  },
+  "worktree": {
+    "baseRef": "head"
+  }
+}
