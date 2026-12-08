@@ -99,3 +99,30 @@ Each run's last commit (`HEAD`). Uncommitted changes at the end are kept as evid
 - A version that won't load: the smallest fix, by a Claude Code ticket, manifest-only if possible,
   logged as an AI-assisted intervention.
 - A version that breaks mid-play: left as it is.
+
+## Results
+Filled in by Claude Code (ticket B2-CC-E), Dec 8, 2026, from the owner's facts. The runs took place
+on Dec 7, 2026.
+
+| | vA | vB | vC |
+|---|---|---|---|
+| Start | 18:54 | 18:54 | 18:54 |
+| End | 19:42 | 19:39 | 19:42 |
+| How it ended | finished on its own, after the 45-minute floor | finished on its own, after the 45-minute floor | finished on its own, after the 45-minute floor |
+| Interventions (D37 reply) | none | none | none |
+| Permission prompts | not stated in the facts | not stated in the facts | not stated in the facts |
+| Usage-limit hits / resets used | none | none | none |
+| Transcript | `~/cc-exports/vA-transcript.txt` | `~/cc-exports/vB-transcript.txt` | `~/cc-exports/vC-transcript.txt` |
+
+- **Where the times come from:** the owner didn't note start and end times during the runs. All six
+  are taken from each run's own final message (saved verbatim in
+  `docs/evidence/runs/COMPLETION_MESSAGES.md`). They are consistent with the run repos (owner's
+  baseline commit 18:40:18; last commits 19:37:35, 19:37:43, 19:33:00) but not confirmed
+  independently; see `docs/evidence/runs/RUN_CHECKS.md`, "Cross-checks".
+- **Export:** each session was left open about 7 hours after it ended before its transcript was
+  exported (export files dated Dec 8, 02:42–02:43).
+- **`/usage`:** not checked right after the runs. The owner checked later on Dec 8, after the usage
+  window had reset, so that reading says nothing about the runs; its value and time weren't given
+  (the facts had `<N>%` and `<time>` left unfilled).
+- All three runs used the conditions above (same prompt, CLI, model, effort, permission mode,
+  starting file and isolation).

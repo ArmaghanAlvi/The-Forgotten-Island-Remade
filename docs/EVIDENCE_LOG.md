@@ -551,3 +551,62 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
   `shasum -a 256 ~/cc-runs/v*/main.py`.
 - **Why it matters:** the three runs are compared with each other, so they need the same prompt,
   tool, model, starting file and isolation, recorded before they start.
+
+### 2026-12-07 — Autonomous runs A, B, C (Stage 6)
+- **What:** The owner started the three autonomous runs together at 18:54 on Dec 7, each in its own
+  folder (`~/cc-runs/vA`, `vB`, `vC`), with the conditions in `docs/RUN_CONDITIONS.md` (same prompt,
+  CLI, model, effort, auto mode, starting file and isolation for all three).
+  - **vA:** 18:54–19:42; finished on its own, after the 45-minute floor; interventions none;
+    usage-limit hits none.
+  - **vB:** 18:54–19:39; finished on its own, after the 45-minute floor; interventions none;
+    usage-limit hits none.
+  - **vC:** 18:54–19:42; finished on its own, after the 45-minute floor; interventions none;
+    usage-limit hits none.
+  The owner didn't note start and end times during the runs; all six are taken from each run's own
+  final message. Each session was left open about 7 hours before its transcript was exported to
+  `~/cc-exports/` (Dec 8, ~02:42). `/usage` was not checked right after the runs; a later check on
+  Dec 8, after the usage window had reset, says nothing about the runs (its value and time weren't
+  given). The owner copied each run's final on-screen message verbatim into
+  `docs/evidence/runs/COMPLETION_MESSAGES.md` on Dec 8 (~02:37) without reading it (D43); that file is
+  kept unchanged.
+- **Who did the work:** Claude Code (runs, autonomous); Owner (start; no interventions)
+- **Evidence:** `docs/RUN_CONDITIONS.md` ("Results"); `docs/evidence/runs/vA/vB/vC-transcript.txt`,
+  `vX-gitlog.txt`; `docs/evidence/runs/COMPLETION_MESSAGES.md`; raw session logs in
+  `~/.claude/projects/-Users-armaghan-cc-runs-vA/`, `-vB/`, `-vC/` (not copied).
+- **Why it matters:** this is the "more AI control" end of the spectrum: three sessions given the
+  same single message and no human decisions while they worked.
+
+### 2026-12-08 — Run results imported and checked
+- **What:** Claude Code imported each run's last commit (D48) into `claude-version/vA`, `vB`, `vC`
+  with `git archive HEAD` (imported files match each run's `HEAD` blobs) and saved the git log,
+  status, uncommitted diff and transcript copy of each run in `docs/evidence/runs/`. No run left
+  uncommitted changes (vA and vB each had one untracked `.DS_Store`, not imported), no committed
+  `__pycache__`/`.pyc`, no file over 5 MB.
+  **Files changed per version** (vs `baseline-v1` `bugfix-version/main.py`, 1,847 lines):
+  vA 42 commits, `main.py` 2,157 lines (+1,496 / −1,187), plus new `README.md` and `.gitignore`;
+  vB 34 commits, `main.py` only, 1,968 lines (+1,281 / −1,161); vC 28 commits, `main.py` only,
+  1,981 lines (+1,370 / −1,237).
+  **Checks** (temp copies only): all three keep `main.py` as the entry, import only standard-library
+  modules, and parse under Python 3.12.16 (the local `forgotten-island-term` image, read-only mount).
+  All three start through `server/launch.py` with a temp manifest marking them ready: title art, no
+  `SyntaxWarning`, clean exit when piped input runs out. None uses the network, `subprocess` or new
+  threads; vB and vC no longer use a thread at all; all three use `termios`/`select` only when stdin
+  is a tty. vA writes a save file to `~/.forgotten_island_endings.json` (errors ignored); in the game
+  image that is the shared, writable `/home/player`, so on the deployed site it would be shared by
+  everyone playing on that machine (not tested on Fly). Route bot, 9 runs per version: **27/27
+  `STALLED`** at the first prompt, because all three versions print a separate `>` input line after
+  the question and the bot only answers a prompt that is the last thing printed. So mid-play
+  behavior was not checked automatically; the bot was not changed.
+  **Verdicts:** vA Loads, vB Loads, vC Loads; no ticket F candidate; `site/versions.json` not
+  touched (Stage 8).
+  **Cross-checks:** the owner's times are consistent with the run repos (last commits 19:37:35,
+  19:37:43, 19:33:00) but not confirmed independently. The commit counts in the runs' final messages
+  differ from git for vA (43 vs 42 by the run) and vC (33 vs 28; reflog shows nothing rewritten);
+  vB's matches (34). `make check-original` → OK.
+- **Who did the work:** Claude Code (ticket B2-CC-E)
+- **Evidence:** `docs/evidence/runs/RUN_CHECKS.md`; `docs/evidence/runs/vX-gitlog.txt`,
+  `vX-status.txt`, `vX-uncommitted.diff`, `vX-transcript.txt`; `docs/RUN_CONDITIONS.md` ("Results");
+  route-bot and launch-test outputs in `scratch/b2e/` (not committed).
+- **Why it matters:** the runs are judged on what was committed, under the same checks; and the
+  checks' limit (the bot can't play past the first prompt of any run) is on record before anyone
+  reads the code.

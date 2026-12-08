@@ -1,0 +1,116 @@
+38df6be 2026-12-07 19:33:00 -0500 Shell armor needs 6 shards (was nearly unobtainable)
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+640fc88 2026-12-07 19:30:53 -0500 Rework the elder twist as a cycle of watch-wearers (keeps the player's identity open)
+
+ main.py | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
+a6b5aab 2026-12-07 19:30:17 -0500 Goblin flavor matches its drops
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+29802a7 2026-12-07 19:30:12 -0500 Flavor text for each enemy encounter
+
+ main.py | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+dd2f92a 2026-12-07 19:29:37 -0500 Show the text of new journal entries when learned
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+1b5a834 2026-12-07 19:29:28 -0500 Fast text mode and a 'mode' command to switch text speed anytime
+
+ main.py | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+2cb2fb8 2026-12-07 19:28:24 -0500 Hide stray keypresses during timed pauses
+
+ main.py | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+b01fa7c 2026-12-07 19:25:57 -0500 Grammar fixes
+
+ main.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+8045ef9 2026-12-07 19:25:19 -0500 Remove dead variables
+
+ main.py | 11 +----------
+ 1 file changed, 1 insertion(+), 10 deletions(-)
+ca3acf6 2026-12-07 19:24:40 -0500 Smarter prefix matching for overlapping choices
+
+ main.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+6ed4eec 2026-12-07 19:24:30 -0500 Prefix matching prefers real choices over help
+
+ main.py | 2 ++
+ 1 file changed, 2 insertions(+)
+168f934 2026-12-07 19:24:23 -0500 Combat flows turn to turn without an extra ENTER press
+
+ main.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+d53ccd6 2026-12-07 19:24:01 -0500 Word-wrap story text and journal to the terminal width
+
+ main.py | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+97d25d6 2026-12-07 19:23:43 -0500 Remove duplicate pause after combat death
+
+ main.py | 1 -
+ 1 file changed, 1 deletion(-)
+f46f943 2026-12-07 19:22:51 -0500 Hide loop countdown until the loop is discovered
+
+ main.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+13af90d 2026-12-07 19:22:44 -0500 Status shows numeric hunger and hours left in the loop
+
+ main.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+49c2d37 2026-12-07 19:22:14 -0500 Insanity ending starts on a clean screen
+
+ main.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+b7445a6 2026-12-07 19:22:02 -0500 Auto mode pacing scales with line length
+
+ main.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+bedfef2 2026-12-07 19:21:44 -0500 Memory reminders at decision points based on the journal
+
+ main.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+0f2a6f2 2026-12-07 19:21:21 -0500 Forest fork is now consistent across loops and remembered in the journal
+
+ main.py | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+60ba971 2026-12-07 19:20:43 -0500 Keep 'time passes' notices visible after screen clears; NO_COLOR support
+
+ main.py | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+7ba625c 2026-12-07 19:19:38 -0500 More forgiving hunting windows for browser latency; show reaction time
+
+ main.py | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+3ec2948 2026-12-07 19:19:23 -0500 Free commands (status/inventory/journal/help) at any prompt; loop counter on wake
+
+ main.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+f13395c 2026-12-07 19:19:01 -0500 Make the cave map lead to a hidden grove for recovery before the volcano
+
+ main.py | 21 +++++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+a7148bb 2026-12-07 19:14:52 -0500 Fix infinite recursion in control.sleep
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+e0c50fb 2026-12-07 19:14:16 -0500 Fix double insanity gain, narrow-terminal titles, strip trailing whitespace
+
+ main.py | 349 ++++++++++++++++++++++++++++++++++------------------------------
+ 1 file changed, 187 insertions(+), 162 deletions(-)
+d2ff44b 2026-12-07 19:05:26 -0500 Shorter narration on repeated loops, boss tuning, typo fixes
+
+ main.py | 109 +++++++++++++++++++++++++++++++++++++++++-----------------------
+ 1 file changed, 70 insertions(+), 39 deletions(-)
+2c4fe97 2026-12-07 19:03:22 -0500 Restructure game loop, fix bugs, add journal, fair hunting, clearer combat and crafting
+
+ main.py | 2026 +++++++++++++++++++++++++++++++--------------------------------
+ 1 file changed, 999 insertions(+), 1027 deletions(-)
+07444e1 2026-12-07 18:40:18 -0500 Baseline (baseline-v1)
+
+ main.py | 1848 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 1848 insertions(+)

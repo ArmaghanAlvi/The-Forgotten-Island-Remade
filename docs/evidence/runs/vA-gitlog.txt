@@ -1,0 +1,172 @@
+1c558c0 2026-12-07 19:37:35 -0500 Suggest running from hopeless fights
+
+ main.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+af3c29e 2026-12-07 19:36:53 -0500 Banner for dawn resets
+
+ main.py | 1 +
+ 1 file changed, 1 insertion(+)
+98e2805 2026-12-07 19:36:30 -0500 README: text modes
+
+ README.md | 2 ++
+ 1 file changed, 2 insertions(+)
+b6cd71b 2026-12-07 19:35:45 -0500 Explain the cost of lingering on the beach
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+a55ec18 2026-12-07 19:35:37 -0500 Accurate quit confirmation text
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+0385ded 2026-12-07 19:32:30 -0500 Don't waste a turn healing at full health
+
+ main.py | 3 +++
+ 1 file changed, 3 insertions(+)
+eaef8d9 2026-12-07 19:32:19 -0500 Don't waste a turn re-focusing
+
+ main.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+e023eaa 2026-12-07 19:32:05 -0500 Wrap wake-up reminders
+
+ main.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+a44efb6 2026-12-07 19:31:44 -0500 Show mental state in the status line when it matters
+
+ main.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+20cec9e 2026-12-07 19:31:19 -0500 Loop-aware morning text on later days
+
+ main.py | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+7c01500 2026-12-07 19:30:06 -0500 One-time combat tip
+
+ main.py | 3 +++
+ 1 file changed, 3 insertions(+)
+eb5c839 2026-12-07 19:29:56 -0500 Concise combat messages; enemies don't re-focus while focused; boss re-tuned
+
+ main.py | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+be4d5d8 2026-12-07 19:28:43 -0500 Show the time of death
+
+ main.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+5d36109 2026-12-07 19:27:24 -0500 Fix craft label spacing
+
+ main.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+91c559b 2026-12-07 19:27:18 -0500 Clearer craft menu labels
+
+ main.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+a236772 2026-12-07 19:27:03 -0500 Shorter resource prompt
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+cb9cd9b 2026-12-07 19:26:29 -0500 Simplify farewell lesson count
+
+ main.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+7aaa3f6 2026-12-07 19:26:13 -0500 Warnings fire when thresholds are crossed, once per day
+
+ main.py | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+8d60a10 2026-12-07 19:25:37 -0500 Add README
+
+ README.md | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+5393b29 2026-12-07 19:24:55 -0500 Farewell summary with honest save notice
+
+ main.py | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+99c4b9c 2026-12-07 19:23:42 -0500 No whispers during ending narration
+
+ main.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+36e1ad1 2026-12-07 19:23:31 -0500 Ignore __pycache__
+
+ .gitignore | 1 +
+ 1 file changed, 1 insertion(+)
+3b7ec08 2026-12-07 19:23:25 -0500 Skip repeat dramatic pauses on replay; robust save loading
+
+ main.py | 30 +++++++++++++++++++++++-------
+ 1 file changed, 23 insertions(+), 7 deletions(-)
+3fbf88a 2026-12-07 19:22:41 -0500 Word-wrap prompts, prose and combat messages; tidy help text; manual-mode (ENTER) placement
+
+ main.py | 113 ++++++++++++++++++++++++++++++++++++----------------------------
+ 1 file changed, 63 insertions(+), 50 deletions(-)
+da76605 2026-12-07 19:21:20 -0500 Skip the opening for returning players; beachcombing finds
+
+ main.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+31803d7 2026-12-07 19:20:47 -0500 Tidy global declarations
+
+ main.py | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+bf1eb55 2026-12-07 19:20:25 -0500 Highlight dangerous HP/hunger in the status line
+
+ main.py | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+a94a3ff 2026-12-07 19:20:11 -0500 Status/inventory/journal available at any in-game prompt
+
+ main.py | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+9e2f46c 2026-12-07 19:19:44 -0500 Resume a loop in progress; allow leaving resource management early
+
+ main.py | 89 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 78 insertions(+), 11 deletions(-)
+af4157c 2026-12-07 19:18:17 -0500 Proper articles for enemy encounters
+
+ main.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+48b3e33 2026-12-07 19:18:06 -0500 Shorten the insanity spiral on repeat viewings
+
+ main.py | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+f29b68d 2026-12-07 19:17:47 -0500 Wake-up reminder of journal lessons
+
+ main.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+71ea411 2026-12-07 19:13:13 -0500 Per-enemy attack descriptions
+
+ main.py | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+e091057 2026-12-07 19:12:49 -0500 Smarter abbreviations: same-meaning prefixes, short forms prefer actions over help
+
+ main.py | 7 +++++++
+ 1 file changed, 7 insertions(+)
+5706448 2026-12-07 19:12:21 -0500 Show locked endings on the title screen
+
+ main.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+4500326 2026-12-07 19:12:14 -0500 Compact title art for 64-81 column terminals; grammar
+
+ main.py | 44 +++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 33 insertions(+), 11 deletions(-)
+ff07479 2026-12-07 19:11:27 -0500 Fast text mode, boss tactics clue
+
+ main.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+bb4c8ea 2026-12-07 19:10:46 -0500 Story consistency tweaks, audible clue in the forest maze, boss tuning
+
+ main.py | 29 ++++++++++++-----------------
+ 1 file changed, 12 insertions(+), 17 deletions(-)
+a4aa320 2026-12-07 19:09:32 -0500 Framed fallback titles for narrow terminals; cancel hunt timer on quit
+
+ main.py | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
+2fa389e 2026-12-07 19:08:39 -0500 Add cross-loop journal of clues, death screens, word wrapping
+
+ main.py | 97 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 86 insertions(+), 11 deletions(-)
+8d18c75 2026-12-07 19:07:20 -0500 Tune insanity whispers, starvation-specific wake-up text
+
+ main.py | 21 ++++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+235f4ff 2026-12-07 19:05:19 -0500 Overhaul game flow, fix bugs, add QoL and a hidden fourth ending
+
+ main.py | 2295 +++++++++++++++++++++++++++++++--------------------------------
+ 1 file changed, 1134 insertions(+), 1161 deletions(-)
+07444e1 2026-12-07 18:40:18 -0500 Baseline (baseline-v1)
+
+ main.py | 1848 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 1848 insertions(+)

@@ -1,0 +1,2452 @@
+▗ ▗   ▖ ▖  Claude Code v2.1.332
+           Opus 5.5 · Claude Pro
+ ▘▘   ▝▝   ~/cc-runs/vB
+
+
+❯ This folder contains main.py, a terminal text adventure I wrote. Improve the  
+  game; what that means is entirely your call.                                  
+                                                                                
+  - Take your time. Work in iterations: decide what to do, do it, verify that   
+  it actually works, then look at the result with fresh eyes and decide what's  
+  next. Keep going until you're genuinely satisfied, not just finished.         
+  - Make every decision yourself. Don't ask me anything; I won't be answering.  
+  When something is unclear, choose what you judge best and carry on.           
+  - Run date now to note your start time, and again whenever you consider       
+  stopping. Work for at least 45 minutes; time spent paused or waiting on me    
+  doesn't count. If you think you're done before then, re-examine the game and  
+  your work from scratch and continue. Spend the time working, not waiting.     
+  - I may stop the session without warning at any point after 45 minutes, so    
+  keep the game working between steps. You have my permission to commit to this 
+  repo whenever you reach a point worth keeping; don't ask first.               
+                                                                                
+  It will be played in a browser-based terminal (a real terminal, Python 3.12,  
+  standard library only); there, the game's folder is read-only.                
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Confirmed: the ASCII art prints SyntaxWarning noise on Python 3.12. I'll start
+  with a robustness/flow pass. First, the header, title, control, and general
+  sections.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Now I'll rewrite the top of the file (globals, title, control, general) with
+  the new loop-control plumbing.
+
+  Made 1 scratchpad edit +439, ran 1 shell command (ctrl+o to expand)
+
+⏺ Original resets at hour 24 (6:00 AM next morning), not midnight — I'll keep
+  that timing so I don't shorten the story.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Now the mechanics class (hunt, resources, combat, day restart).
+
+  Made 1 scratchpad edit +568, ran 1 shell command (ctrl+o to expand)
+
+⏺ Now transform the story and endings sections with a script.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Now the art strings in endings need raw strings + the wide insanity art
+  trimmed. Let me look at that region and the file end.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; S=/private/tmp/claude-502/-Users-armaghan-
+      cc-runs-vB/365dbc25-2251-4cde-b221-9231a5430be9/scratchpad; python3 - "$S"
+      <<'EOF'
+      impo…)
+  ⎿  Exception ignored while finalizing file <_io.FileIO name='main.py' mod
+     e='rb' closefd=True>:
+     Traceback (most recent call last):
+     … +7 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     main.py
+
+⏺ Compiles cleanly. Check for leftover bare returns in the story that would now
+  silently restart the day.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Now a test harness: import the game, stub safeInput with a random/scripted
+  policy, and fuzz many full runs looking for crashes.
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; cat > $S/fuzz.py <<'EOF'
+      import os, sys, random, builtins,…)
+  ⎿  Counter({'endings=1': 297, 'quit': 294, 'limit': 6, 'endings=2': 3})
+  ⎿  Shell cwd was reset to /Users/armaghan/cc-runs/vB
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ No crashes in 300 random games. Now a scripted "smart" policy to drive both
+  win paths and read a transcript.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Escape path never succeeds — my change zeroing materials at capture made it
+  unwinnable (original kept them). Reverting that, and checking what kills the
+  "new beginnings" runs.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  escape [(('quit', True, False, False, 1), 25), (('quit', True, False,
+     False, 3), 16), (('quit', True, False, False, 4), 15), (('quit', True,
+      False, False, 2), 15), (('quit', False, False, True, 8), 13), (('quit
+     … +15 lines (ctrl+o to expand)
+  ⎿  Updated main.py -1
+      1181 
+      1182        if "Stone Knife" in inventory:
+      1183          inventory = ("Stone Knife",)
+      1184 -        sticks = stone = vines = turtleShell = 0             
+      1184          control.storyLine("However, they seem to have missed 
+            the small stone knife you made", 3)
+      1185          control.storyLine("You use your knife to cut yourself
+             free, and you run towards the village entrance.", 3)
+      1186          control.storyLine("On the way, you grab a leather tun
+            ic and a bone spear", 3)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Two balance problems turned up: unarmed players dying in the first forest is
+  expected, but the Guardian Beast keeps killing well-equipped players. I'm
+  measuring the Guardian with a focus-then-attack, heal-when-low strategy next. 
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The boss is beatable if you heal at 8 HP or below, but each fight runs 25–35
+  turns. I'm removing the per-turn "Hit enter" pause and adding a hint for
+  fighting unarmed. · summary
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿            res,g,o=run(seed, make(path))
+               c[(res, g.escapeEnding, g.newBeginningsEnding, g.insanityEnd
+     ing, g.day)]+=1
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated main.py +4 -3
+      725      control.clear()
+      726      article = "an" if rEnemy[0] in "aeiou" else "a"
+      727      print("You encountered " + article + " " + rEnemy + "!\n")
+      728 +    if weapon == None and rEnemy in ("cougar", "bear"):       
+      729 +      print("(You have no weapon. Fighting bare-handed won't g
+          +et you far - running might be wise.)\n")                      
+      730 
+      731      while True:
+      732        print(("You  " + general.bar(hp, initialHp, 15) + " " +
+           general.fmt(hp) + "/" + str(initialHp)).ljust(36) + rEnemy.tit
+           le() + " " + general.bar(eHp, initialeHp, 15) + " " + general.
+           fmt(eHp) + "/" + str(initialeHp))
+     ...
+      889            break
+      890 
+      891        #Moves to the next turn if neither the player or enemy h
+           ave won
+      890 -      control.wait(1)                                         
+      891 -      control.pause()                                         
+      892 -      control.clear()                                         
+      892 +      control.wait(0.8)                                       
+      893 +      print("-" * 60)                                         
+      894 
+      895 
+      896    """
+
+⏺ I mangled my test helper; rewriting it cleanly.
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; python3 - <<'EOF'
+      S="/private/tmp/claude-502/-Users-armagh…)
+  ⎿  escape [(('quit', True, False, False), 87), (('quit', False, False, Tr
+     ue), 13)]
+        [('lost:cougar', 114), ('lost:bear', 108), ("don't have an ax", 16)
+     … +122 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Both win paths work and nothing crashes. Committing this iteration.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Only ~7 minutes in. Next: test the real-terminal code paths (select-based
+  skipping, input flushing, hunting timing) under a pseudo-terminal.
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Stop Task
+  ⎿  S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cd
+     e-b221-9231a5430be9/scratchpad; cat > $S/ptytest.py <<'EOF'
+     import os, pty, sys, time, sele… · stopped
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+⏺ The game works; my test just waited without pressing Enter. Adjusting the test
+  to spam Enter through the intro.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ "co" also fails because "collect" and "collect resources" are synonyms, so I'm
+  changing the matcher to prefer a choice that prefixes all other matches and
+  to say "did you mean" on ambiguity. · summary
+
+⏺ Update(main.py)
+  ⎿  Added 6 lines, removed 2 lines
+      221          return safeString
+      222        #Accept an unambiguous start of a choice ("inv" -> "inve
+           ntory")
+      223        if safeString:
+      224 -        matches = [c for c in choices if c.startswith(safeStri
+          -ng)]                                                          
+      225 -        if len(matches) == 1:                                 
+      224 +        matches = sorted((c for c in choices if c.startswith(s
+          +afeString)), key = len)                                       
+      225 +        #"co" matches both "collect" and "collect resources", 
+          +which mean the same thing                                     
+      226 +        if matches and all(m.startswith(matches[0]) for m in m
+          +atches):                                                      
+      227            return matches[0]
+      228 +        if len(matches) > 1:                                  
+      229 +          print("Did you mean: " + ", ".join(matches) + "?\n")
+      230 +          continue                                            
+      231        print("Invalid input. Choose one of: " + ", ".join(choic
+           es) + "\n")
+      232 
+      233    def setClock():
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ That's my test sending "hunt" before the prompt (the game deliberately
+  discards typed-ahead input). Making the test reset its buffer on each send.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Matcher behaving correctly ("st" is ambiguous). Fixing the test input.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Early-press detection works. Testing a real hit now (my pattern matched the
+  instruction text).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All terminal-specific paths verified under a real pty: intro skip with Enter,
+  prefix matching, early-press detection, and a 0.26s hit registering.
+  Committing.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; S=/private/tmp/claude-502/-Users-armaghan-
+      cc-runs-vB/365dbc25-2251-4cde-b221-9231a5430be9/scratchpad; python3
+      $S/fuzz.py 150 | ta…)
+  ⎿  Counter({'endings=1': 147, 'quit': 146, 'limit': 4, 'endings=2': 3})
+     Mon Dec  7 19:08:15 EST 2026
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ I'm planning a hidden fourth ending that pays off the time-loop hints, and I'm
+  opening the branch2 sections to wire it in. · summary
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ I'll write the hidden ending: the English-speaking elder turns out to be a
+  past "looper" who threw his watch away without opening it — exactly the regret
+  in the New Beginnings ending.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Exception ignored while finalizing file <_io.FileIO name='main.py' mod
+     e='rb' closefd=True>:
+     Traceback (most recent call last):
+       File "<string>", line 1, in <module>
+  ⎿  Updated main.py +90 -4
+      43  volcanoDeathEnding = False
+      44  newBeginningsEnding = False
+      45  escapeEnding = False
+      46 +secretEnding = False                                           
+      47 +askedElder = False                                             
+      48 
+      49  #Player Inventory
+      50  weapon = None
+     ...
+       97    "mural": "A cave mural shows your wristwatch burning. The vo
+           lcano at the island's heart...",
+       98    "guardian": "A huge beast guards the volcano. It hits hard a
+           nd heals - only the strongest gear will do.",
+       99    "knife": "The tribe never searches you for a tiny Stone Knif
+           e.",
+      100 +  "secret": "The elder once wore a watch like yours. \"Look in
+          +side it before the fire takes it.\"",                         
+      101  }
+      102 
+      103 
+     ...
+      301        print("    The pages are empty.")
+      302      for i, entry in enumerate(journal.values()):
+      303        print("    " + str(i + 1) + ". " + entry)
+      301 -    print("\n    Endings found: " + str(endingCount) + "/3")  
+      304 +    print("\n    Endings found: " + str(endingCount) + "/3" + 
+          +("  (+ the secret ending)" if secretEnding else ""))          
+      305      print()
+      306 
+      307    def fmt(n):
+     ...
+      907      #Puts the player back on the beach with nothing but the wa
+           tch (insanity and the journal remain)
+      908      global day, hp, weaponDMG, armor, hunger, health, hungerSt
+           atus, insanityStatus
+      909      global hour, tHour, setting, weapon, invArmor, inventory
+      907 -    global sticks, stone, vines, turtleShell, materials, mater
+          -ialsNum                                                       
+      910 +    global sticks, stone, vines, turtleShell, materials, mater
+          +ialsNum, askedElder                                           
+      911 
+      912 +    askedElder = False                                        
+      913      day = 1 + deathCount + restarts
+      914      hp = 20
+      915      weaponDMG = 0.5
+     ...
+      1149        story.branch2()
+      1150 
+      1151 
+      1152 +  def elderStory():                                          
+      1153 +    control.storyLine("\nYou ask him where his watch went.", 
+           +3)                                                           
+      1154 +    control.storyLine("The old man goes very still. Then he s
+           +miles, sadly, and sits down on a log beside you.", 3)        
+      1155 +    control.storyLine("\"So it has happened again,\" he says 
+           +quietly.", 3)                                                
+     … +109 lines (ctrl+o to expand)
+
+⏺ Let me check how that banner actually renders.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The hand-drawn letters are garbled. Building the banner programmatically from
+  per-letter glyphs to get it right.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Legible. Swapping it in, centered in the box.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  1197:    print("You unlocked the secret ending:\n")
+     1198-    print(r"""
+     1199-     +-----------------------------------------------------------
+     … +16 lines (ctrl+o to expand)
+  ⎿  Updated main.py +4 -4
+      1198      print(r"""
+      1199       +-------------------------------------------------------
+            -----+
+      1200       |
+                 |
+      1201 -     |     ___       _ _      ___ _          _               
+           -     |                                                       
+      1202 -     |    | __|  _ | | |    / __(_)_ _ __ _| |___            
+           -    |                                                        
+      1203 -     |    | _| || || | |   | (__| | '_/ _| | / -_)           
+           -    |                                                        
+      1204 -     |    |_| \_,_||_|_|    \___|_|_| \__|_|_\___|           
+           -    |                                                        
+      1201 +     |        ___        _  _      ___  _           _        
+           +     |                                                       
+      1202 +     |       | __| _  _ | || |    / __|(_) _ _  __ | | ___   
+           +     |                                                       
+      1203 +     |       | _| | || || || |   | (__ | || '_|/ _|| |/ -_)  
+           +     |                                                       
+      1204 +     |       |_|   \_,_||_||_|    \___||_||_|  \__||_|\___|  
+           +     |                                                       
+      1205       |
+                 |
+      1206       +-------------------------------------------------------
+            -----+
+      1207  """)
+
+⏺ Testing the secret path: play the village route, continue after endings, ask
+  the elder, open the watch.
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; cat > $S/secret.py <<'EOF'
+      import sys; sys.path.insert(0,…)
+  ⎿  ople greatly, and that he wants to aid you.
+     He gives you a Magic Tunic (+5 armor, +5 heal) and a Magic Spear (+8 a
+     ttack, +5 focus).
+     … +44 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Secret ending works end to end. Small fixes: the elder says "every night"
+  though the loop resets at dawn, and the all-endings screen should hint at the
+  secret if it's still undiscovered.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'quit': 148, 'endings=1': 148, 'limit': 2, 'endings=2': 2})
+     escape [(('quit', True, False, False), 87), (('quit', False, False, Tr
+     ue), 13)]
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated main.py +3 -1
+      1154      control.storyLine("The old man goes very still. Then he s
+            miles, sadly, and sits down on a log beside you.", 3)
+      1155      control.storyLine("\"So it has happened again,\" he says 
+            quietly.", 3)
+      1156      control.storyLine("\"I was not born here. I washed up on 
+            that same beach, a long, long time ago.\"", 3)
+      1157 -    control.storyLine("\"I had nothing but my clothes and a b
+           -rass watch. And every night, the day began again.\"", 3)     
+      1157 +    control.storyLine("\"I had nothing but my clothes and a b
+           +rass watch. And every morning, the same day began again.\"", 
+           +3)                                                           
+      1158      control.storyLine("\"I lived that day more times than I c
+            an count. I scratched every one of them into the wall of a ca
+            ve.\"", 3)
+      1159      control.storyLine("\"In the end I fought the beast on the
+             mountain and threw the watch into the fire. And the days mov
+            ed on.\"", 3)
+      1160      control.storyLine("He looks down at his empty wrist.", 3)
+     ...
+      1531    def allEndings():
+      1532      print("\nYou have unlocked all of the endings!")
+      1533      print("You lived through " + str(day) + " day(s), died "
+            + str(deathCount) + " time(s), and saw the sun rise on 3/14/2
+            2 " + str(restarts) + " extra time(s).")
+      1534 +    if not secretEnding:                                     
+      1535 +      print("\nBut you still don't know who you were. Somewhe
+           +re on this island, someone else does...")                    
+      1536      print("Thank you for playing!\n")
+      1537      choice = control.safeInput("Do you want to quit or play a
+            gain?", "quit", "play again")
+      1538      raise RunOver("replay" if choice == "play again" else "qu
+            it")
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Something odd: 3 runs "quit" with no ending flagged. Investigating.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ That's the random fallback choosing "ask"/"open", so it's legitimate. Next,
+  I'll read a full transcript as a player would and look for rough edges.
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The death→reset sequence flashes the journal update for 2s between screen
+  clears. I'll make day endings a proper beat: "everything goes black", the
+  journal note, then wait for Enter.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'quit': 98, 'endings=1': 98, 'limit': 2, 'endings=2': 2})
+     It's your turn
+     You attacked the cougar for 0.5 damage. The cougar has 5/12 hp remaini
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated main.py +12 -9
+      71  """
+      72  class LoopReset(Exception):
+      73    #Raised whenever the current day ends: death, starvation or t
+          he next dawn
+      74 -  def __init__(self, reason):                                  
+      74 +  def __init__(self, reason, cause = None):                    
+      75      super().__init__(reason)
+      76      self.reason = reason
+      77 +    self.cause = cause                                         
+      78 
+      79  class RunOver(Exception):
+      80    #Raised when an ending has been reached; choice is "continue"
+          , "quit" or "replay"
+     ...
+      268      #Ends the current day with a death. cause is a journal key
+            describing what went wrong.
+      269      global deathCount
+      270      deathCount += 1
+      270 -    general.learn(cause)                                      
+      271 -    raise LoopReset("death")                                  
+      271 +    raise LoopReset("death", cause)                           
+      272 
+      273    def storyLine(string, delay):
+      274      #Lines you have already read on an earlier loop go by much
+            faster
+     ...
+      862            #Makes you lose if your hp is less than or equal to 
+           0
+      863            if hp <= 0:
+      864              print(f"You lost to the {rEnemy}.")
+      865 -            control.pause()                                   
+      866 -            control.clear()                                   
+      865 +            control.wait(1.5)                                 
+      866              control.die("guardian" if rEnemy == "Guardian Beas
+           t" else "killed")
+      867            break
+      868 
+     ...
+      930      materialsNum = (sticks, stone, vines, turtleShell)
+      931      general.updateStatus()
+      932 
+      934 -  def dayEnds(reason):                                        
+      933 +  def dayEnds(reason, cause = None):                          
+      934      #Describes how the day ended (deaths already describe them
+           selves)
+      936 -    if reason == "starved":                                   
+      935 +    if reason == "death":                                     
+      936 +      control.wait(1)                                         
+      937 +      print("\n          . . .   everything goes black   . . .
+          +")                                                            
+      938 +      general.learn(cause)                                    
+     … +20 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Bug in my edit — the starvation branch lost its condition. Checking.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(main.py)
+  ⎿  Added 1 line
+      936        control.wait(1)
+      937        print("\n          . . .   everything goes black   . . .
+           ")
+      938        general.learn(cause)
+      939 +    elif reason == "starved":                                 
+      940        control.storyLine("\nYour legs give out beneath you. You
+            haven't eaten all day.", 2.5)
+      941        control.storyLine("You collapse, too weak to stand, and 
+           the world slowly fades to grey...", 3)
+      942        general.learn("starved")
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; python3 $S/fuzz.py 100|tail -1; python3
+      $S/show.py new 5 >…)
+  ⎿  Counter({'quit': 98, 'endings=1': 98, 'limit': 2, 'endings=2': 2})
+     You lost to the cougar.
+     … +13 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Now force the starvation and dawn paths (stay on the beach; with/without
+  fishing).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both work. One narrative mismatch: after a first death by starvation, the
+  wake-up text has you feeling for (nonexistent) wounds. Making that wake-up
+  depend on how you died.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Your eyes fly open and you get up with a startled cry.
+     The gnawing emptiness in your stomach is gone. You feel strong. Rested
+     , even.
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated main.py +10 -4
+      949      control.pause("(Hit enter to continue)")
+      950      control.clear()
+      951 
+      952 -  def dayRestart():                                           
+      952 +  def dayRestart(lastReason = "death"):                       
+      953      global insanityLevel
+      954 
+      955      #Resetting the player, but the loop takes its toll on your
+            mind
+     ...
+      966      if deathCount == 1 and restarts == 0 and endingCount == 0:
+      967        control.wait(2)
+      968        control.storyLine("Your eyes fly open and you get up wit
+           h a startled cry.", 2)
+      969 -      control.storyLine("You rip off your shirt and feel for y
+          -our wounds.", 2)                                              
+      970 -      control.storyLine("They're gone. Vanished. Simply not th
+          -ere. It makes no sense.", 3)                                  
+      969 +      if lastReason == "starved":                             
+      970 +        control.storyLine("The gnawing emptiness in your stoma
+          +ch is gone. You feel strong. Rested, even.", 2)               
+      971 +        control.storyLine("But you collapsed. You felt your he
+          +art slowing down. It makes no sense.", 3)                     
+      972 +      else:                                                   
+      973 +        control.storyLine("You rip off your shirt and feel for
+          + your wounds.", 2)                                            
+      974 +        control.storyLine("They're gone. Vanished. Simply not 
+          +there. It makes no sense.", 3)                                
+      975        control.storyLine("You should be dead. You \x1B[3mrememb
+           er\x1B[0m dying.", 3)
+      976        control.storyLine("And yet there isn't even a scar.", 3)
+      977        control.storyLine("You check your watch to see what time
+            it is.", 3.5)
+     ...
+      1810    global deathCount, restarts, insanityLevel
+      1811    titleScreen()
+      1812    firstDay = True
+      1813 +  lastReason = "death"                                       
+      1814 
+      1815    #Every pass through this loop is one day on the island
+      1816    while True:
+     ...
+      1820          story.intro()
+      1821        else:
+      1822          control.clear()
+      1818 -        mechanics.dayRestart()                               
+      1823 +        mechanics.dayRestart(lastReason)                     
+      1824        story.startStory()
+      1825 
+      1826      except LoopReset as reset:
+     ...
+      1830        elif reset.reason == "dawn":
+      1831          restarts += 1
+      1832        mechanics.dayEnds(reset.reason, reset.cause)
+     … +4 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Next, with fresh eyes: terminal width. A browser terminal is often 80 columns;
+  checking for printed art wider than that.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The New Beginnings banner is 90 columns, too wide for an 80-column terminal,
+  so I'm rebuilding it in the compact glyph style and stripping trailing spaces
+  from all the art. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Looks right. Swapping it in and stripping trailing whitespace from art lines.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      G={…)
+  ⎿  1728-    control.storyLine("When you die, your only regret is that you
+      never learned about your past.", 3)
+     1729-
+     … +21 lines (ctrl+o to expand)
+  ⎿  Updated main.py +60 -75
+      1027  """
+      1028  class story:
+      1029 
+      1030 -  def intro():                                               
+      1030 +  def intro():                                               
+      1031      control.clear()
+      1032      control.storyLine("You wake up laying on sand. You get up
+             and look around, not recognising your surroundings.", 3)
+      1033 -    control.storyLine("You seem to be on the beach of an isla
+           -nd.", 3)                                                     
+      1033 +    control.storyLine("You seem to be on the beach of an isla
+           +nd.", 3)                                                     
+      1034      control.storyLine("There is a forest next to the beach, a
+            nd on the other side is just ocean.", 3)
+      1035      control.storyLine("You look out to sea and strain your ey
+            es, hoping to see something. A boat or ship maybe.", 0)
+      1036      control.dots(3)
+     ...
+      1041      control.storyLine("You take inventory of what you have, a
+            nd realize that you don't have anything with you other than w
+            hat you are wearing.", 3)
+      1042      control.storyLine("You have your clothes and an old brass
+            , analog wristwatch.", 3)
+      1043      control.storyLine("You check the time.", 3)
+      1044 -    control.storyLine("It is 6:00 AM. A small box on the left
+           - side says the date. It reads 3/14/22", 5)                   
+      1044 +    control.storyLine("It is 6:00 AM. A small box on the left
+           + side says the date. It reads 3/14/22", 5)                   
+      1045 
+      1046    def startStory():
+      1047      global hour
+     ...
+      1095        control.storyLine("You hear something crashing through 
+            the undergrowth.", 3)
+      1096        control.storyLine("Too late. Looks like one of those la
+            rger animals found you.", 3)
+      1097        mechanics.combat()
+      1098 -      control.timeKeeping()                                  
+      1098 +      control.timeKeeping()                                  
+      1099 
+      1100        #Event 3
+      1101        control.clear()
+     ...
+      1322        control.storyLine("You have a little bit of time to mak
+            e final preparations before you leave this island.", 3)
+      1323        general.action()
+      1324 
+      1325 -      if "Stone Ax" in inventory:                            
+      1325 +      if "Stone Ax" in inventory:                            
+      1326          control.storyLine("You need to find a way to get off 
+            of this island.", 3)
+      1327          control.storyLine("Suddenly, you have an idea.", 3)
+      1328 -        control.storyLine("You take your stone ax and begin c
+           -hopping down some trees.", 3)                                
+      1328 +        control.storyLine("You take your stone ax and begin c
+           +hopping down some trees.", 3)                                
+      1329          if vines >= 4:
+      1330            control.storyLine("You take your vines and use them
+             to bind the logs together, making a raft.", 3)
+      1331            control.storyLine("Just as you begin to push off fr
+            om the shore, the tribesmen catch up.", 3)
+     … +148 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; S=/private/tmp/claude-502/-Users-armaghan-
+      cc-runs-vB/365dbc25-2251-4cde-b221-9231a5430be9/scratchpad; python3
+      $S/fuzz.py 100|tail…)
+  ⎿  Counter({'quit': 98, 'endings=1': 98, 'limit': 2, 'endings=2': 2})
+     Counter({('quit', True, 1): 41, ('quit', True, 0): 10, ('quit', True,
+     2): 9})
+     Mon Dec  7 19:11:38 EST 2026
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Next: replay tedium in manual mode (every already-read line still needs Enter
+  on each loop) and giving insanity some in-game texture beyond the ending
+  counter.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 100, 'quit': 99, 'limit': 1})
+  ⎿  Updated main.py +20 -4
+      271      raise LoopReset("death", cause)
+      272 
+      273    def storyLine(string, delay):
+      274 -    #Lines you have already read on an earlier loop go by much
+          - faster                                                       
+      275 -    if string in seenLines:                                   
+      276 -      delay = min(delay, 1.0)                                 
+      274 +    #Lines you have already read on an earlier loop go by much
+          + faster (even in manual mode)                                 
+      275 +    seen = string in seenLines                                
+      276      seenLines.add(string)
+      278 -    if textDisplay == "auto":                                 
+      277 +    if seen:                                                  
+      278 +      print(string)                                           
+      279 +      control.wait(min(delay, 0.8))                           
+      280 +    elif textDisplay == "auto":                               
+      281        print(string)
+      282        control.wait(delay)
+      283      else:
+     ...
+      385        print("    (none)")
+      386      print()
+      387 
+      388 +  def hallucination():                                        
+      389 +    #The more times you have relived the day, the stranger the
+          + island gets                                                  
+      390 +    if insanityLevel >= 6 and random.random() < 0.3:          
+      391 +      lines = (                                               
+      392 +        "Your watch is ticking. Louder than it should. Much lo
+          +uder.",                                                       
+      393 +        "For a moment, you could swear you see yourself standi
+          +ng at the edge of the trees, watching.",                      
+      394 +        "You hear the waves... but they're rolling backwards."
+          +,                                                             
+      395 +        "Someone whispers your name. You don't even remember y
+          +our name.",                                                   
+      396 +        "The sand under your feet is warm. Exactly as warm as 
+          +yesterday. And the day before.",                              
+      397 +        "A bird lands nearby and sings the same three notes. Y
+          +ou already know the fourth.",                                 
+      398 +      )                                                       
+      399 +      print("\033[3m" + random.choice(lines) + "\033[0m\n")   
+      400 +                                                              
+      401    def action():
+      402      #Between events the player can choose to do one thing: res
+           t, hunt or manage resources.
+      403      #Checking your status, inventory or journal is free.
+      404      global hp
+      405 +    general.hallucination()                                   
+      406      while True:
+      407        general.hud()
+     … +1 line (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Manual mode and Ctrl+C both behave. Two polish items: an empty Enter at a
+  prompt shouldn't print an error, and the status wording at 6:00 AM reads
+  oddly.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'quit': 60, 'endings=1': 60})
+     Mon Dec  7 19:12:24 EST 2026
+  ⎿  Updated main.py +3 -1
+      223        safeString = " ".join(safeString.split())
+      224        if safeString in choices:
+      225          return safeString
+      226 +      if not safeString:                                      
+      227 +        continue                                              
+      228        #Accept an unambiguous start of a choice ("inv" -> "inve
+           ntory")
+      229        if safeString:
+      230          matches = sorted((c for c in choices if c.startswith(s
+           afeString)), key = len)
+     ...
+      366      print("Insanity: " + insanityStatus)
+      367      print("Attack Damage: " + general.fmt(weaponDMG))
+      368      print("Armor: " + general.fmt(armor))
+      367 -    print("\nWatch display: " + tHour + "   (the day resets wh
+          -en it reaches 6:00 AM)")                                      
+      369 +    print("\nWatch display: " + tHour + "   (the day resets wh
+          +en it comes back around to 6:00 AM)")                         
+      370      print("Day: " + str(day) + "\n")
+      371 
+      372    def invStatus():
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Let me reread the story flow as it now stands, starting with startStory and
+  branch 1.
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ Story flow reads well. Let me view the insanity ending output to check the art
+  after trimming.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The insanity ending skipped its "you've been given a choice" narration.
+  Investigating.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The harness caused that, not the game: my manual-mode test lines go through a
+  stubbed input that doesn't echo. Next I'll let players type status, journal or
+  inventory at any prompt. · summary
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'quit': 60, 'endings=1': 60})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated main.py +10
+      153  for food. Make sure to check your status to keep track of your
+            health.
+      154 
+      155  If you are ever confused about the choices you are given, type
+            "help".
+      156 +At any prompt you can also type "status", "inventory" or "jour
+          +nal".                                                         
+      157  You can also type just the start of a choice (e.g. "inv" for i
+           nventory).
+      158 
+      159  Tip: Pay attention to everything. There are many ways to lose,
+            and only a few
+     ...
+      226          return safeString
+      227        if not safeString:
+      228          continue
+      229 +      #These work at any prompt, even when they aren't one of 
+          +the listed choices                                            
+      230 +      if safeString in ("status", "journal", "inventory", "inv
+          +"):                                                           
+      231 +        if safeString == "status":                            
+      232 +          general.playerStatus()                              
+      233 +        elif safeString == "journal":                         
+      234 +          general.showJournal()                               
+      235 +        else:                                                 
+      236 +          general.invStatus()                                 
+      237 +        continue                                              
+      238        #Accept an unambiguous start of a choice ("inv" -> "inve
+           ntory")
+      239        if safeString:
+      240          matches = sorted((c for c in choices if c.startswith(s
+           afeString)), key = len)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+⏺ The fuzzer stubs safeInput, so let me unit-test the real one directly.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All prompt behaviors check out. Two more small touches: resting at full HP
+  shouldn't silently burn a turn, and quitting should show a short run summary.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  13:            return "rest"
+  ⎿  Updated main.py +5 -1
+      432          continue
+      433 
+      434        elif action == "rest":
+      435 +        if hp >= 20:                                          
+      436 +          print("You're already at full health. There must be 
+          +something more useful to do.\n")                              
+      437 +          continue                                            
+      438          print("You find a comfortable place to rest, sit down,
+            lean back, and close your eyes.")
+      439          control.wait(3)
+      440 
+     ...
+      1851      except RunOver as over:
+      1852        #An ending was reached
+      1853        if over.choice == "quit":
+      1851 -        print("\nThe island fades away. Thanks for playing!\n
+           -")                                                           
+      1854 +        print("\nThe island fades away. Thanks for playing!")
+      1855 +        print("(Days lived: " + str(day) + "  |  Deaths: " + 
+           +str(deathCount) + "  |  Endings: " + str(endingCount) + "/3" 
+           ++ (" + secret" if secretEnding else "") + ")\n")             
+      1856          return
+      1857        elif over.choice == "continue":
+      1858          insanityLevel = 0
+
+⏺ My test policies use "rest" as a filler move, so update them to account for
+  this change.
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; sed -i '' 's/            return "rest"/
+           return…)
+  ⎿  Counter({'endings=1': 96, 'quit': 92, 'limit': 8, 'endings=2': 4})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     … +9 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Random-fuzz "limit" hits rose from ~2 to 8. Checking they're just long games,
+  not an infinite loop.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All terminate — just long random games. Committing.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ About 20 minutes in. Time for a careful read-through of the new code, looking
+  for bugs the fuzzer can't see.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Code reads correctly; one stale comment ("midnight"). Fixing that, then I'll
+  run a full real-terminal (pty) bot playthrough to exercise the tty-only paths
+  across a whole run.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' 's/Ends the day at midnight or
+      if you starve./Ends the day at 6:00 AM (24 hours later) or if you
+      starve./' main.py; S=/…)
+  ⎿  What do you want to collect? Sticks, stone, or vines?
+     >
+     <<sticks>>
+     … +28 lines (ctrl+o to expand)
+  ⎿  Updated main.py +1 -1
+      256      tHour = str(shown) + ":00 " + m
+      257 
+      258    def advanceTime(hours = 2, food = 1):
+      259 -    #Moves the clock forward and makes you hungrier. Ends the 
+          -day at midnight or if you starve.                             
+      259 +    #Moves the clock forward and makes you hungrier. Ends the 
+          +day at 6:00 AM (24 hours later) or if you starve.             
+      260      global hour
+      261      global hunger
+      262 
+  ⎿  (timeout 5m)
+
+⏺ My bot matched rules against stale text. Tightening it to only read the
+  current prompt.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The five-day, four-minute terminal playtest ran clean with no errors, and I'm
+  committing it before adding one change: defeated forest animals will now be
+  edible. · summary
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Updated main.py +8
+      816                if dropItem:
+      817                  print(f"You search the {rEnemy}'s dead body an
+           d find a {dropItem}!\n")
+      818 
+      819 +            #Wild animals can be eaten                        
+      820 +            meat = {"fox": 1, "wolf": 2, "cougar": 2, "bear": 
+          +4}.get(rEnemy, 0)                                             
+      821 +            if meat:                                          
+      822 +              global hunger                                   
+      823 +              hunger = max(0, hunger - meat)                  
+      824 +              general.updateStatus()                          
+      825 +              print(f"You build a small fire and eat some of t
+          +he {rEnemy}'s meat. Hunger: {hungerStatus}\n")                
+      826 +                                                              
+      827              control.pause()
+      828              control.clear()
+      829              return
+
+⏺ Compiles, but I'll move that global to the function top for clarity.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 96, 'quit': 92, 'limit': 8, 'endings=2': 4})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated main.py +1 -1
+      725    def combat():
+      726      #Returns when the fight is won or you escape. Losing ends 
+           the day.
+      727      global hp
+      728 +    global hunger                                             
+      729      global weaponDMG
+      730      global armor
+      731      global weapon
+     ...
+      820              #Wild animals can be eaten
+      821              meat = {"fox": 1, "wolf": 2, "cougar": 2, "bear":
+           4}.get(rEnemy, 0)
+      822              if meat:
+      822 -              global hunger                                   
+      823                hunger = max(0, hunger - meat)
+      824                general.updateStatus()
+      825                print(f"You build a small fire and eat some of t
+           he {rEnemy}'s meat. Hunger: {hungerStatus}\n")
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Narrative consistency fix: in the capture scene the tribe "took everything",
+  but your materials survive (and the raft escape needs them). I'll make that
+  explicit.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; grep -n 'On the way, you grab a leather
+      tunic and a bone spear' main.py; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  1305:        control.storyLine("On the way, you grab a leather tunic a
+     nd a bone spear", 3)
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+  ⎿  Updated main.py +2
+      1303          control.storyLine("However, they seem to have missed 
+            the small stone knife you made", 3)
+      1304          control.storyLine("You use your knife to cut yourself
+             free, and you run towards the village entrance.", 3)
+      1305          control.storyLine("On the way, you grab a leather tun
+            ic and a bone spear", 3)
+      1306 +        if sticks or stone or vines or turtleShell:          
+      1307 +          control.storyLine("You also snatch up your bundle o
+           +f gathered materials. The tribe had tossed it aside as worthl
+           +ess.", 3)                                                    
+      1308          weapon = "Bone Spear"
+      1309          weaponDMG = 3
+      1310          invArmor = "Leather Tunic"
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ No pyflakes available; a quick AST-based undefined-name check instead.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Undefined-name/shadowing check is clean. One more fairness hint: the Guardian
+  Beast is reliably beatable only if you heal before dropping to 8 HP — dying to
+  it should teach that.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 57, 'quit': 55, 'limit': 5, 'endings=2': 3})
+       [Journal updated: When the Guardian Beast focuses, its next blow can
+      hit for 8 even through the Magic Tunic. Heal before you drop that low
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated main.py +2 -1
+       98    "mural": "A cave mural shows your wristwatch burning. The vo
+           lcano at the island's heart...",
+       99    "guardian": "A huge beast guards the volcano. It hits hard a
+           nd heals - only the strongest gear will do.",
+      100    "knife": "The tribe never searches you for a tiny Stone Knif
+           e.",
+      101 +  "guardian_lost": "When the Guardian Beast focuses, its next 
+          +blow can hit for 8 even through the Magic Tunic. Heal before y
+          +ou drop that low.",                                           
+      102    "secret": "The elder once wore a watch like yours. \"Look in
+           side it before the fire takes it.\"",
+      103  }
+      104 
+     ...
+      903            if hp <= 0:
+      904              print(f"You lost to the {rEnemy}.")
+      905              control.wait(1.5)
+      905 -            control.die("guardian" if rEnemy == "Guardian Beas
+          -t" else "killed")                                             
+      906 +            control.die("guardian_lost" if rEnemy == "Guardian
+          + Beast" else "killed")                                        
+      907            break
+      908 
+      909          #Enemy Heal
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+  ⎿  PostToolUse:Bash says: Tip: Run /ultrareview before you push to catch bugs 
+     with a cloud-based multi-agent review — 3 free reviews left.
+
+⏺ Long story lines currently wrap mid-word at the terminal edge. Adding
+  word-wrapping based on the actual terminal width for story text and journal
+  entries.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 57, 'quit': 55, 'limit': 5, 'endings=2': 3})
+     You look out to sea and strain your eyes, hoping to see something. A b
+     oat or
+     … +24 lines (ctrl+o to expand)
+  ⎿  Updated main.py +10 -2
+       7  import time
+       8  import os
+       9  import sys
+      10 +import shutil                                                  
+      11 +import textwrap                                                
+      12 
+      13  try:
+      14    import select
+     ...
+      208          pass
+      209      time.sleep(seconds)
+      210 
+      211 +  def wrap(text, indent = ""):                                
+      212 +    #Word-wraps text to the terminal's width (keeping any blan
+          +k lines it starts or ends with)                               
+      213 +    width = max(40, min(shutil.get_terminal_size((80, 24)).col
+          +umns - 1, 100))                                               
+      214 +    return "\n".join(textwrap.fill(line, width, initial_indent
+          + = indent, subsequent_indent = indent + "  ") if line.strip() 
+          +else line for line in text.split("\n"))                       
+      215 +                                                              
+      216    def dots(n = 3, delay = 1):
+      217      for i in range(n):
+      218        print(".")
+     ...
+      294      #Lines you have already read on an earlier loop go by much
+            faster (even in manual mode)
+      295      seen = string in seenLines
+      296      seenLines.add(string)
+      297 +    string = control.wrap(string)                             
+      298      if seen:
+      299        print(string)
+      300        control.wait(min(delay, 0.8))
+     ...
+      316      #Writes an entry into the journal (only the first time)
+      317      if key in JOURNAL_ENTRIES and key not in journal:
+      318        journal[key] = JOURNAL_ENTRIES[key]
+      311 -      print("\n  [Journal updated: " + JOURNAL_ENTRIES[key] + 
+          -"]")                                                          
+      319 +      print("\n" + control.wrap("[Journal updated: " + JOURNAL
+          +_ENTRIES[key] + "]", "  "))                                   
+      320 
+      321    def showJournal():
+      322      print("\n  ~~ Journal ~~  (what you remember, no matter ho
+           w many times the day restarts)")
+      323      if not journal:
+      324        print("    The pages are empty.")
+      325      for i, entry in enumerate(journal.values()):
+      318 -      print("    " + str(i + 1) + ". " + entry)               
+      326 +      print(control.wrap(str(i + 1) + ". " + entry, "    "))  
+      327      print("\n    Endings found: " + str(endingCount) + "/3" +
+           ("  (+ the secret ending)" if secretEnding else ""))
+     … +2 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Story text shouldn't get a hanging indent (only list-style journal entries
+  should).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' 's/subsequent_indent = indent +
+      "  ")/subsequent_indent = (indent + "  ") if indent else "")/' main.py;
+      S=/private/tmp/…)  ⎿  You look out to sea and strain your eyes, hoping to see something. A b
+     oat or
+     ship maybe.
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated main.py +1 -1
+      211    def wrap(text, indent = ""):
+      212      #Word-wraps text to the terminal's width (keeping any blan
+           k lines it starts or ends with)
+      213      width = max(40, min(shutil.get_terminal_size((80, 24)).col
+           umns - 1, 100))
+      214 -    return "\n".join(textwrap.fill(line, width, initial_indent
+          - = indent, subsequent_indent = indent + "  ") if line.strip() 
+          -else line for line in text.split("\n"))                       
+      214 +    return "\n".join(textwrap.fill(line, width, initial_indent
+          + = indent, subsequent_indent = (indent + "  ") if indent else 
+          +"") if line.strip() else line for line in text.split("\n"))   
+      215 
+      216    def dots(n = 3, delay = 1):
+      217      for i in range(n):
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Combat messages can also exceed 80 columns. Routing combat and gathering
+  messages through the same wrapper.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      import re…)
+  ⎿  19
+     Counter({'endings=1': 77, 'quit': 72, 'limit': 8, 'endings=2': 3})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     … +18 lines (ctrl+o to expand)
+  ⎿  Updated main.py +28 -23
+      483    def hasSpear():
+      484      return weapon in ("Wooden Spear", "Stone Spear", "Bone Spe
+           ar", "Magic Spear")
+      485 
+      486 +def say(text):                                                
+      487 +  #print(), but word-wrapped to the terminal                  
+      488 +  print(control.wrap(text))                                   
+      489 +                                                              
+      490 +                                                              
+      491  """
+      492  --------------------------------------------------------------
+           -------------------
+      493                                Core Game Mechanics
+     ...
+      630      global sticks
+      631      global stone
+      632      global vines
+      628 -    print("\nYou can collect 2 different material types (one a
+          -ction)")                                                      
+      633 +    say("\nYou can collect 2 different material types (one act
+          +ion)")                                                        
+      634      for i in range(2):
+      635        #The first time it asks what you want to collect; the se
+           cond time says what 'else' do you want to collect
+      636        word = "What" if i == 0 else "What else"
+     ...
+      640        if collect == "sticks":
+      641          amount = 3 if "Stone Ax" in inventory else 2
+      642          extra = " Your ax makes quick work of a few low branch
+           es." if amount == 3 else ""
+      638 -        print("\nYou walk into the forest and gather a bundle 
+          -of sticks that are littered on the ground." + extra + "\n +" +
+          - str(amount) + " sticks")                                     
+      643 +        say("\nYou walk into the forest and gather a bundle of
+          + sticks that are littered on the ground." + extra + "\n +" + s
+          +tr(amount) + " sticks")                                       
+      644          sticks += amount
+      645        elif collect == "stone":
+      641 -        print("\nYou look around and pick up a few different s
+          -tones, some smooth, some jagged.\n +2 stone")                 
+      646 +        say("\nYou look around and pick up a few different sto
+          +nes, some smooth, some jagged.\n +2 stone")                   
+      647          stone += 2
+      648        else:
+      649          amount = 3 if "Stone Knife" in inventory else 2
+      650          extra = " Your knife cuts them cleanly." if amount ==
+           3 else ""
+      646 -        print("\nYou walk into the forest and pull down some h
+          -anging vines. They seem fresh and could be used for binding." 
+          -+ extra + "\n +" + str(amount) + " vines")                    
+      651 +        say("\nYou walk into the forest and pull down some han
+          +ging vines. They seem fresh and could be used for binding." + 
+          +extra + "\n +" + str(amount) + " vines")                      
+      652          vines += amount
+      653 
+      654    def craft():
+     ...
+      799            eHp = max(0, eHp - dealt)
+      800 
+      801            if dealt == 0:
+     … +118 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ TTY paths still fine. A last proofreading sweep for remaining typos/grammar.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' -e 's/laying on sand/lying on
+      sand/g' -e 's/unfamilar/unfamiliar/g' -e 's/As you lay on your deathbed/As
+      you lie on you…)
+  ⎿      control.storyLine("And then you realize that you can't remember an
+     ything at all.", 3)
+               control.storyLine("You look around wildly, trying to find so
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated main.py +4 -4
+      1034 
+      1035      elif restarts == 1 and deathCount == 0 and endingCount ==
+             0:
+      1036        control.wait(2)
+      1037 -      control.storyLine("You wake up laying on sand.", 2)    
+      1037 +      control.storyLine("You wake up lying on sand.", 2)     
+      1038        control.storyLine("You weren't here seconds ago.", 2)
+      1039        control.storyLine("Your eyes widen as you realize that 
+            seconds ago, you were at a completely different location.", 2
+            .5)
+      1040        control.storyLine("You get up and look around. This is 
+            where you woke up yesterday.", 2.5)
+     ...
+      1082 
+      1083    def intro():
+      1084      control.clear()
+      1085 -    control.storyLine("You wake up laying on sand. You get up
+           - and look around, not recognising your surroundings.", 3)    
+      1085 +    control.storyLine("You wake up lying on sand. You get up 
+           +and look around, not recognising your surroundings.", 3)     
+      1086      control.storyLine("You seem to be on the beach of an isla
+            nd.", 3)
+      1087      control.storyLine("There is a forest next to the beach, a
+            nd on the other side is just ocean.", 3)
+      1088      control.storyLine("You look out to sea and strain your ey
+            es, hoping to see something. A boat or ship maybe.", 0)
+     ...
+      1369          control.storyLine("You wait until you can no longer h
+            ear their footsteps",2)
+      1370          control.dots(3)
+      1371          control.storyLine("Once you can no longer hear your p
+            ursuer's footsteps, you keep running on your new path to the 
+            right.", 3)
+      1372 -        control.storyLine("You eventually end up on an unfami
+           -lar beach", 3)                                               
+      1372 +        control.storyLine("You eventually end up on an unfami
+           +liar beach", 3)                                              
+      1373          control.timeKeeping()
+      1374          setting = "beach"
+      1375 
+     ...
+      1809      print("\n\nYou have unlocked " + str(endingCount) + "/3 e
+            ndings!")
+      1810 
+      1811      if endingCount < 3:
+      1812 -      control.storyLine("\n As you lay on your deathbed, some
+           -thing in a small corner of your mind, gives you a choice.", 3
+           -)                                                            
+      1812 +      control.storyLine("\n As you lie on your deathbed, some
+           +thing in a small corner of your mind, gives you a choice.", 3
+           +)                                                            
+      1813        control.storyLine("You don't know what it is, but you k
+            now it's real.", 3)
+      1814        control.storyLine("It tells you that things could have 
+            gone differently if you had taken a different approach.", 3)
+      1815        control.storyLine("Perhaps you could have regained your
+             memory...", 3)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' 's/You wake up on the sand your
+      head spinning./You wake up on the sand, your head spinning./' main.py;
+      grep -n -o "aggr…)
+  ⎿  1301:aggressively, hoping to steal some of their weapons and supplies
+     1302:underestimated the group's size"
+     Counter({'endings=1': 39, 'quit': 37, 'limit': 3, 'endings=2': 1})
+     Mon Dec  7 19:25:18 EST 2026
+  ⎿  Updated main.py +1 -1
+      1607      subAmount = 0.2
+      1608      printCount = 0
+      1609 
+      1610 -    print("You wake up on the sand your head spinning.")     
+      1610 +    print("You wake up on the sand, your head spinning.")    
+      1611      control.wait(2.5)
+      1612      print("Where were you again?")
+      1613      control.wait(2.5)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Many story lines are missing final punctuation. Fixing those mechanically
+  (only lines ending in a letter).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      import re…)
+  ⎿  29
+     eak, but you want to do something useful
+     \nAfterwards, you continue to walk
+     … +27 lines (ctrl+o to expand)
+  ⎿  Updated main.py +29 -29
+      1177        control.storyLine("You turn to the " + choice + " and b
+            egin walking.", 3)
+      1178        control.storyLine("You walk deeper and deeper into the 
+            forest, and have a feeling that you're not going towards the 
+            beach.", 3)
+      1179 
+      1180 -      control.storyLine("After a while, you decide to take a 
+           -break, but you want to do something useful", 3)              
+      1180 +      control.storyLine("After a while, you decide to take a 
+           +break, but you want to do something useful.", 3)             
+      1181 
+      1182        general.action()
+      1183        control.pause()
+      1184 
+      1185 -      control.storyLine("\nAfterwards, you continue to walk",
+           - 3)                                                          
+      1185 +      control.storyLine("\nAfterwards, you continue to walk."
+           +, 3)                                                         
+      1186        control.storyLine("Eventually, you hear something rustl
+            ing about 10 feet from your current location.", 3)
+      1187        control.storyLine("You hear voices coming from that dir
+            ection. Human voices.", 3)
+      1188        control.storyLine("You crouch and look closer.", 3)
+     ...
+      1298      control.clear()
+      1299 
+      1300      while True:
+      1301 -      control.storyLine("You get up and approach the group qu
+           -ickly and aggressively, hoping to steal some of their weapons
+           - and supplies", 3)                                           
+      1302 -      control.storyLine("However, you underestimated the grou
+           -p's size", 3)                                                
+      1303 -      control.storyLine("It is a hunting party of around 7-8 
+           -people", 3)                                                  
+      1301 +      control.storyLine("You get up and approach the group qu
+           +ickly and aggressively, hoping to steal some of their weapons
+           + and supplies.", 3)                                          
+      1302 +      control.storyLine("However, you underestimated the grou
+           +p's size.", 3)                                               
+      1303 +      control.storyLine("It is a hunting party of around 7-8 
+           +people.", 3)                                                 
+      1304        control.storyLine("You try attacking one now that you'v
+            e already come this far, but someone hits you on the head wit
+            h something blunt.", 3)
+      1305        control.storyLine("You black out immediately.", 3)
+      1306        control.dots(7)
+     ...
+      1314 
+      1315        if "Stone Knife" in inventory:
+      1316          inventory = ("Stone Knife",)
+      1317 -        control.storyLine("However, they seem to have missed 
+           -the small stone knife you made", 3)                          
+      1317 +        control.storyLine("However, they seem to have missed 
+           +the small stone knife you made.", 3)                         
+      1318          control.storyLine("You use your knife to cut yourself
+             free, and you run towards the village entrance.", 3)
+      1319 -        control.storyLine("On the way, you grab a leather tun
+           -ic and a bone spear", 3)                                     
+      1319 +        control.storyLine("On the way, you grab a leather tun
+           +ic and a bone spear.", 3)                                    
+      1320          if sticks or stone or vines or turtleShell:
+      1321            control.storyLine("You also snatch up your bundle o
+            f gathered materials. The tribe had tossed it aside as worthl
+            ess.", 3)
+      1322          weapon = "Bone Spear"
+     ...
+      1333          control.storyLine("You struggle helplessly against yo
+            ur bonds trying to get out. If only you had a way to cut them
+            .", 3 )
+      1334          control.storyLine("Eventually you feel the wooden pol
+            e being picked up.",3 )
+      1335          control.storyLine("Realizing what was about to happen
+            , you struggle and kick, but it's no use.", 3)
+     … +116 lines (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 -W error -c
+      "compile(open('main.py').read(),'m','exec')" 2>&1 | grep -i "syntax";
+      S=/private/tmp/claude-502/-Users-armagh…)
+  ⎿  Counter({'endings=1': 57, 'quit': 55, 'limit': 5, 'endings=2': 3})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     … +3 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Two convenience commands available at any prompt: mode (switch auto/manual
+  text mid-game) and quit (with confirmation — friendlier than Ctrl+C in a
+  browser terminal).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Text display is now: manual
+
+     fight manual
+     RunOver quit
+  ⎿  Updated main.py +11 -1
+      156  for food. Make sure to check your status to keep track of your
+            health.
+      157 
+      158  If you are ever confused about the choices you are given, type
+            "help".
+      159 -At any prompt you can also type "status", "inventory" or "jour
+          -nal".                                                         
+      159 +At any prompt you can also type "status", "inventory" or "jour
+          +nal",                                                         
+      160 +"mode" to switch between auto and manual text, or "quit" to st
+          +op playing.                                                   
+      161  You can also type just the start of a choice (e.g. "inv" for i
+           nventory).
+      162 
+      163  Tip: Pay attention to everything. There are many ways to lose,
+            and only a few
+     ...
+      244          else:
+      245            general.invStatus()
+      246          continue
+      247 +      if safeString == "mode":                                
+      248 +        global textDisplay                                    
+      249 +        textDisplay = "manual" if textDisplay == "auto" else "
+          +auto"                                                         
+      250 +        print("Text display is now: " + textDisplay + "\n")   
+      251 +        continue                                              
+      252 +      if safeString in ("quit", "exit"):                      
+      253 +        if input("Are you sure you want to quit? Your progress
+          + will be lost. (yes/no)\n> ").strip().lower() in ("y", "yes"):
+      254 +          raise RunOver("quit")                               
+      255 +        continue                                              
+      256        #Accept an unambiguous start of a choice ("inv" -> "inve
+           ntory")
+      257        if safeString:
+      258          matches = sorted((c for c in choices if c.startswith(s
+           afeString)), key = len)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Works — but a quit typed on the title screen would raise outside the main
+  loop's handler. Catching it at the top level too.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  >
+     The island fades away. Thanks for playing!
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated main.py +3
+      1900      main()
+      1901    except (KeyboardInterrupt, EOFError):
+      1902      print("\n\nYou close your eyes and let the island fade aw
+            ay. Goodbye!\n")
+      1903 +  except RunOver:                                            
+      1904 +    #"quit" typed on the title screen                        
+      1905 +    print("\nThe island fades away. Thanks for playing!\n")  
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Let me check whether a Python 3.12 interpreter exists here to test the actual
+  target version.
+
+  Listed 1 directory · 1 failed (ctrl+o to expand)
+
+⏺ No 3.12 here, but ast.parse can check syntax against the 3.12 grammar.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Syntax is compatible with 3.8+, and only standard-library modules are used.
+  Adding a short header note for the author (how to run, the test hook, how the
+  loop is structured).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  """
+     The Forgotten Island - a terminal text adventure about a day that won'
+     t end.
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated main.py +16
+       1  """
+       2 +The Forgotten Island - a terminal text adventure about a day th
+         +at won't end.                                                  
+       3 +                                                               
+       4 +Run it with:  python3 main.py      (Python 3.8+, standard libra
+         +ry only)                                                       
+       5 +                                                               
+       6 +How the code is organised:                                     
+       7 +  - control   : input, timing, text display and the clock      
+       8 +  - general   : status screens, the journal, and the between-ev
+         +ent action menu                                                
+       9 +  - mechanics : hunting, crafting, combat, and resetting the da
+         +y                                                              
+      10 +  - story     : the events of the day and its two branches     
+      11 +  - endings   : the three endings (plus a secret one)          
+      12 +A day ends by raising LoopReset (death, starvation, or the watc
+         +h reaching 6:00 AM                                             
+      13 +again); endings raise RunOver. main() catches both and starts t
+         +he next day.                                                   
+      14 +                                                               
+      15 +Set the environment variable GAME_FAST=1 to skip every delay (u
+         +seful for testing).                                            
+      16 +"""                                                            
+      17 +"""                                                            
+      18  ---------------------------------------------------------------
+          --------------
+      19                     Setting up modules and global variables
+      20  ---------------------------------------------------------------
+          --------------
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ 32 minutes in. Re-examining from scratch: reading the escape-route transcript
+  end to end for flow problems.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Two craft-menu nits: tools you already own still show as craftable, and "1
+  sticks". Fixing.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  What do you want to craft?  (* = you have the materials)
+         Wooden Spear  - 4 sticks               (Weapon, 2 dmg. Lets you fi
+     sh)
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated main.py +6 -2
+      649      parts = []
+      650      for amount, name in ((s, "sticks"), (st, "stone"), (v, "vi
+           nes"), (sh, "turtleshell shards")):
+      651        if amount:
+      652 +        if amount == 1:                                       
+      653 +          name = name.replace("sticks", "stick").replace("vine
+          +s", "vine").replace("shards", "shard")                        
+      654          parts.append(str(amount) + " " + name)
+      655      return " + ".join(parts)
+      656 
+     ...
+      694      while True:
+      695        print("\nWhat do you want to craft?  (* = you have the m
+           aterials)")
+      696        for name in mechanics.RECIPES:
+      695 -        mark = "*" if mechanics.canAfford(name) else " "      
+      696 -        print("  " + mark + " " + name.title().ljust(13) + " -
+          - " + mechanics.costText(name).ljust(22) + " (" + mechanics.REC
+          -IPES[name][4] + ")")                                          
+      697 +        owned = name.title() in inventory or name.title() == w
+          +eapon or name.title() == invArmor                             
+      698 +        mark = "*" if mechanics.canAfford(name) and not owned 
+          +else " "                                                      
+      699 +        note = "  [have it]" if owned else ""                 
+      700 +        print("  " + mark + " " + name.title().ljust(13) + " -
+          + " + mechanics.costText(name).ljust(22) + " (" + mechanics.REC
+          +IPES[name][4] + ")" + note)                                   
+      701        print("Note: You never know when a tool could come in ha
+           ndy...")
+      702        craft = control.safeInput("Type the item's name, or \"ba
+           ck\" to go back.", *mechanics.RECIPES, "back")
+      703 
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Reads well. One small mismatch: "collect 2 different material types" but you
+  may pick the same one twice. Rewording.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' 's/You can collect 2 different
+      material types (one action)/You can gather twice (one action). Pick the
+      same material tw…)
+  ⎿  1
+     Counter({'endings=1': 29, 'quit': 28, 'limit': 2, 'endings=2': 1})
+     Mon Dec  7 19:27:02 EST 2026
+  ⎿  Updated main.py +1 -1
+      658      global sticks
+      659      global stone
+      660      global vines
+      661 -    say("\nYou can collect 2 different material types (one act
+          -ion)")                                                        
+      661 +    say("\nYou can gather twice (one action). Pick the same ma
+          +terial twice if you like.")                                   
+      662      for i in range(2):
+      663        #The first time it asks what you want to collect; the se
+           cond time says what 'else' do you want to collect
+      664        word = "What" if i == 0 else "What else"
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; grep -n "choose 2 types of materials"
+      main.py; sed -i '' 's/collect - choose 2 types of materials to
+      collect/collect - gather mat…)
+  ⎿  761:  collect - choose 2 types of materials to collect
+     761:  collect - gather materials twice (sticks, stone or vines)
+  ⎿  Updated main.py +1 -1
+      758        else:
+      759          print("""
+      760  You can make 2 actions here. You have 2 choices for each actio
+           n:
+      761 -  collect - choose 2 types of materials to collect            
+      761 +  collect - gather materials twice (sticks, stone or vines)   
+      762    craft   - based on the materials you have, craft items to he
+           lp you survive
+      763  (inventory is free)""")
+      764 
+⏺ Testing the all-endings → "play again" path, which random play rarely reaches.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; GAME_FAST=1 python3 - <<'EOF' 2>&1 | tail
+      -12
+      import builtins, importlib.util…)
+  ⎿  You have unlocked 3/3 endings!
+
+     You have unlocked all of the endings!
+     … +9 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Works. The stats sentence is clunky ("saw the sun rise on 3/14/22 0 extra
+  time(s)"); simplifying.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 39, 'quit': 37, 'limit': 3, 'endings=2': 1})
+     Mon Dec  7 19:27:26 EST 2026
+  ⎿  Updated main.py +1 -1
+      1623  class endings:
+      1624    def allEndings():
+      1625      print("\nYou have unlocked all of the endings!")
+      1626 -    print("You lived through " + str(day) + " day(s), died " 
+           -+ str(deathCount) + " time(s), and saw the sun rise on 3/14/2
+           -2 " + str(restarts) + " extra time(s).")                     
+      1626 +    print("Days lived: " + str(day) + "  |  Deaths: " + str(d
+           +eathCount) + "  |  Times the watch reset the day: " + str(res
+           +tarts))                                                      
+      1627      if not secretEnding:
+      1628        print("\nBut you still don't know who you were. Somewhe
+            re on this island, someone else does...")
+      1629      print("Thank you for playing!\n")
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ One more learning gap: players who pick "forest" over "village" walk into the
+  misty forest unequipped, die, and learn only the generic "wild things killed
+  you". Adding a location-specific hint.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  949-            control.wait(1.5)
+     950-            if rEnemy == "Guardian Beast":
+     951-              control.die("guardian_lost")
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated main.py +7 -1
+      116    "mural": "A cave mural shows your wristwatch burning. The vo
+           lcano at the island's heart...",
+      117    "guardian": "A huge beast guards the volcano. It hits hard a
+           nd heals - only the strongest gear will do.",
+      118    "knife": "The tribe never searches you for a tiny Stone Knif
+           e.",
+      119 +  "misty": "The things in the misty forest are far deadlier th
+          +an the beach animals. Don't go in without better gear - maybe 
+          +someone in the village can help.",                            
+      120    "guardian_lost": "When the Guardian Beast focuses, its next 
+           blow can hit for 8 even through the Magic Tunic. Heal before y
+           ou drop that low.",
+      121    "secret": "The elder once wore a watch like yours. \"Look in
+           side it before the fire takes it.\"",
+      122  }
+     ...
+      947            if hp <= 0:
+      948              say(f"You lost to the {rEnemy}.")
+      949              control.wait(1.5)
+      949 -            control.die("guardian_lost" if rEnemy == "Guardian
+          - Beast" else "killed")                                        
+      950 +            if rEnemy == "Guardian Beast":                    
+      951 +              control.die("guardian_lost")                    
+      952 +            elif setting == "mysterious forest":              
+      953 +              control.die("misty")                            
+      954 +            else:                                             
+      955 +              control.die("killed")                           
+      956            break
+      957 
+      958          #Enemy Heal
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; cat > $S/misty.py <<'EOF'
+      import sys; sys.path.insert(0, s…)
+  ⎿  quit ['misty', 'killed']
+     Counter({'endings=1': 57, 'quit': 55, 'limit': 5, 'endings=2': 3})
+     Mon Dec  7 19:27:42 EST 2026
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+⏺ Consistency: healing at full HP in combat still burns your turn. Making it
+  re-prompt like resting does.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 79, 'quit': 74, 'limit': 6, 'endings=0': 1})
+     alt 5 win0.21 turns20.1
+     alt 8 win1.00 turns35.9
+     alt 11 win1.00 turns38.0
+  ⎿  Updated main.py +3
+      876 
+      877          #Heal
+      878          elif choice == "heal":
+      879 +          if hp >= initialHp:                                 
+      880 +            print("You're already at full health.\n")         
+      881 +            continue                                          
+      882            heal = 5 if invArmor == "Magic Tunic" else 2
+      883            printHeal = min(heal, initialHp - hp)
+      884            hp += printHeal
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Polish for auto mode: pressing Enter to skip currently echoes a blank line
+  into the story text each time. I'll turn off echo during skippable waits
+  (restored in a finally).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  intro skipped in 6.8s
+     TIMEOUT waiting Rest, hunt '\r\nYou hit the fish! (0.38s)\r\nYou ate t
+     he fish and eased your hunger.\r\nYou are: Moderately Hungry\r\n\r\n\r
+     \nYou have used your 3 actions.\r\nHit enter to continue\r\n'
+  ⎿  Updated main.py +16
+      217        return
+      218      sys.stdout.flush()
+      219      if skippable and select is not None and sys.stdin.isatty()
+           :
+      220 +      #Hide the ENTER key's echo so skipping doesn't leave bla
+          +nk lines behind                                               
+      221 +      oldAttrs = None                                         
+      222 +      try:                                                    
+      223 +        if termios is not None:                               
+      224 +          oldAttrs = termios.tcgetattr(sys.stdin)             
+      225 +          newAttrs = termios.tcgetattr(sys.stdin)             
+      226 +          newAttrs[3] &= ~termios.ECHO                        
+      227 +          termios.tcsetattr(sys.stdin, termios.TCSANOW, newAtt
+          +rs)                                                           
+      228 +      except (termios.error, OSError):                        
+      229 +        oldAttrs = None                                       
+      230        try:
+      231          ready, _, _ = select.select([sys.stdin], [], [], secon
+           ds)
+      232          if ready:
+     ...
+      234          return
+      235        except (OSError, ValueError):
+      236          pass
+      237 +      finally:                                                
+      238 +        if oldAttrs is not None:                              
+      239 +          try:                                                
+      240 +            termios.tcsetattr(sys.stdin, termios.TCSANOW, oldA
+          +ttrs)                                                         
+      241 +          except (termios.error, OSError):                    
+      242 +            pass                                              
+      243      time.sleep(seconds)
+      244 
+      245    def wrap(text, indent = ""):
+  ⎿  (timeout 2m)
+
+⏺ Still works. Verifying the intro output no longer has echoed blank lines from
+  skipping, and that echo is restored at prompts.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Skipping is now clean. One more nit visible here: an empty Enter at a prompt
+  re-prints the whole question. Making it re-show just > .
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  >
+     >
+     >
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated main.py +4 -1
+      260    def safeInput(string, *choices):
+      261      choices = tuple(c for c in choices if c is not None)
+      262      control.flushInput()
+      263 +    prompt = string + "\n> "                                  
+      264      while True:
+      265        #Makes any input lowercase and trims spaces
+      265 -      safeString = input(string + "\n> ").lower().strip()     
+      266 +      safeString = input(prompt).lower().strip()              
+      267 +      prompt = string + "\n> "                                
+      268        safeString = " ".join(safeString.split())
+      269        if safeString in choices:
+      270          return safeString
+      271        if not safeString:
+      272 +        prompt = "> "                                         
+      273          continue
+      274        #These work at any prompt, even when they aren't one of 
+           the listed choices
+      275        if safeString in ("status", "journal", "inventory", "inv
+           "):
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+  ⎿  (timeout 1m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Last polish idea: subtle ANSI color for key moments (HUD, journal notes, the
+  hunting cue, deaths), respecting NO_COLOR and non-terminal output.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 59, 'quit': 56, 'limit': 4, 'endings=0': 1})
+     intro skipped in 6.8s
+     TIMEOUT waiting Rest, hunt '\r\nYou hit the fish! (0.31s)\r\nYou ate t
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated main.py +14 -4
+      36  #Set GAME_FAST=1 to skip all delays (handy for testing)
+      37  FAST = os.environ.get("GAME_FAST") == "1"
+      38 
+      39 +#A little color, only in a real terminal (and never if NO_COLOR
+         + is set)                                                       
+      40 +USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.enviro
+         +n                                                              
+      41 +                                                               
+      42 +def color(text, code):                                         
+      43 +  #code: "bold", "dim", "red", "yellow", "cyan"                
+      44 +  codes = {"bold": "1", "dim": "2", "red": "31", "yellow": "1;3
+         +3", "cyan": "36"}                                              
+      45 +  if not USE_COLOR:                                            
+      46 +    return text                                                
+      47 +  return "\033[" + codes[code] + "m" + text + "\033[0m"        
+      48 +                                                               
+      49  #Player stats
+      50  deathCount = 0
+      51  day = 1
+     ...
+      372      #Writes an entry into the journal (only the first time)
+      373      if key in JOURNAL_ENTRIES and key not in journal:
+      374        journal[key] = JOURNAL_ENTRIES[key]
+      365 -      print("\n" + control.wrap("[Journal updated: " + JOURNAL
+          -_ENTRIES[key] + "]", "  "))                                   
+      375 +      print("\n" + color(control.wrap("[Journal updated: " + J
+          +OURNAL_ENTRIES[key] + "]", "  "), "cyan"))                    
+      376 
+      377    def showJournal():
+      378      print("\n  ~~ Journal ~~  (what you remember, no matter ho
+           w many times the day restarts)")
+     ...
+      430    def hud():
+      431      #A one-line summary shown before each action
+      432      general.updateStatus()
+      423 -    print("Day " + str(day) + " | " + tHour + " | HP " + gener
+          -al.fmt(hp) + "/20 | " + hungerStatus + " | " + insanityStatus)
+      433 +    print(color("Day " + str(day) + " | " + tHour + " | HP " +
+          + general.fmt(hp) + "/20 | " + hungerStatus + " | " + insanityS
+          +tatus, "bold"))                                               
+      434 
+      435    def playerStatus():
+      436      general.updateStatus()
+     ...
+      633 
+      634      #Prompts the user to shoot and measures the reaction time
+      635      start = time.time()
+      626 -    input(">>> NOW! <<<\n")                                   
+      636 +    input(color(">>> NOW! <<<", "yellow") + "\n")             
+      637      reactionTime = time.time() - start
+      638 
+      639      #Checks if the player reacted fast enough and tell what th
+           e player gets out of the hunt
+     … +8 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+  ⎿  (timeout 2m)
+
+⏺ Colors render in the terminal and stay off in piped output. Committing.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Re-examining from scratch, I found one logic gap: after an ending, choosing
+  "continue" restarts on the same day number (endings don't increment any
+  counter). Fixing.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 59, 'quit': 56, 'limit': 4, 'endings=0': 1})
+     Counter({('quit', True, 1): 45, ('quit', True, 0): 9, ('quit', True, 2
+     ): 6})
+  ⎿  Updated main.py +2
+      1947          print("(Days lived: " + str(day) + "  |  Deaths: " +
+            str(deathCount) + "  |  Endings: " + str(endingCount) + "/3"
+            + (" + secret" if secretEnding else "") + ")\n")
+      1948          return
+      1949        elif over.choice == "continue":
+      1950 +        #Re-entering the loop counts as another day          
+      1951          insanityLevel = 0
+      1952 +        restarts += 1                                        
+      1953        else:
+      1954          newGame()
+      1955          titleScreen()
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' 's/Hunger grows every couple of
+      hours - hunt with a bow or fish with a spear./Hunger grows every couple of
+      hours - hunt…)
+  ⎿  1
+     Mon Dec  7 19:31:24 EST 2026
+  ⎿  Updated main.py +1 -1
+      113 
+      114  #Hints that are written into the journal as you learn things a
+           cross loops
+      115  JOURNAL_ENTRIES = {
+      116 -  "starved": "You starved. Hunger grows every couple of hours 
+          -- hunt with a bow or fish with a spear.",                     
+      116 +  "starved": "You starved. Hunger grows every couple of hours 
+          +- hunt with a bow, fish with a spear, or eat the animals you d
+          +efeat.",                                                      
+      117    "dawn": "When your watch comes back around to 6:00 AM, the d
+           ay resets, no matter what.",
+      118    "fled_hunters": "Fleeing from the voices in the forest got y
+           ou speared. Perhaps they aren't hostile...",
+      119    "burned": "Attack the tribe and they burn you on a pyre. A s
+           mall hidden blade could cut the ropes.",
+
+⏺ I'll run the pty bot for a longer real-terminal session in the background
+  while I keep reviewing.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ The Stone Ax is confiscated at capture, which could confuse a player who dies
+  with "no ax" after having crafted one. Making the hint explicit.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; sed -i '' "s/\"no_ax\": \"To escape by sea
+      you'll need to cut down trees. An ax.\"/\"no_ax\": \"To escape by sea
+      you'll need to c…)
+  ⎿  122:  "no_ax": "To escape by sea you'll need to cut down trees with an
+      ax - and the tribe takes any ax you carry in, so make one after you e
+     scape.",
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated main.py +1 -1
+      119    "burned": "Attack the tribe and they burn you on a pyre. A s
+           mall hidden blade could cut the ropes.",
+      120    "ran_straight": "Escaping the village: running straight is h
+           opeless. They know the forest.",
+      121    "ran_left": "Escaping the village: going left ends face-firs
+           t in a tree.",
+      122 -  "no_ax": "To escape by sea you'll need to cut down trees. An
+          - ax.",                                                        
+      122 +  "no_ax": "To escape by sea you'll need to cut down trees wit
+          +h an ax - and the tribe takes any ax you carry in, so make one
+          + after you escape.",                                          
+      123    "no_vines": "A raft needs something to bind the logs: at lea
+           st 4 vines.",
+      124    "killed": "Wild things killed you. Better weapons, armor and
+            the block/heal moves help.",
+      125    "elder": "An English-speaking elder in the village gives gif
+           ts to those who linger there.",
+⏺ I've confirmed the raft escape still works after capture, by crafting the axe
+  and gathering vines twice with the knife in the final action. I'm waiting for
+  the pty session to finish. · summary
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; python3 $S/fuzz.py 200 | tail -1; python3
+      $S/smart.py | he…)
+  ⎿  Counter({'endings=1': 199, 'quit': 189, 'limit': 11, 'endings=0': 1})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     … +9 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+  ⎿  (timeout 5m)
+
+⏺ Full regression suite passes: 200 random games with no crashes, both scripted
+  win routes, the secret ending, and the starvation and dawn resets.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Another replay improvement: the insanity ending's ~100-line "You don't know"
+  sequence is powerful the first time but tedious on repeats. I'll shorten it
+  once that ending has already been unlocked.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  False 100
+     True 20
+  ⎿  Updated main.py +5 -1
+      1692      print("You lay there, confused.")
+      1693      control.wait(4)
+      1694      print("What were you thinking about again?")
+      1695 -    for i in range(100):                                     
+      1695 +    #The full spiral only plays the first time you reach this
+           + ending                                                      
+      1696 +    repeats = 20 if insanityEnding else 100                  
+      1697 +    if insanityEnding:                                       
+      1698 +      waitTime = 1.5                                         
+      1699 +    for i in range(repeats):                                 
+      1700        printCount += 1
+      1701        control.wait(waitTime)
+      1702        print("You don't know")
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Checking word-wrap behavior on a narrow terminal (50 columns).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Wraps cleanly at 50 columns. I'll wait for the background terminal session to
+  report.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Found a message bug: when your armor absorbs a hit, it says "You blocked the
+  attack" even if you didn't block. Fixing both directions.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 59, 'quit': 56, 'limit': 4, 'endings=0': 1})
+     Mon Dec  7 19:32:50 EST 2026
+  ⎿  Updated main.py +6 -2
+      858            dealt = max(0, damage - blocked)
+      859            eHp = max(0, eHp - dealt)
+      860 
+      861 -          if dealt == 0:                                      
+      861 +          if dealt == 0 and eBlock > 0:                       
+      862              say(f"The {rEnemy} blocked your attack.\n")
+      863 +          elif dealt == 0:                                    
+      864 +            say(f"Your attack glanced off the {rEnemy}'s armor
+          +.\n")                                                         
+      865            elif blocked == 0:
+      866              say(f"You attacked the {rEnemy} for {general.fmt(d
+           ealt)} damage. The {rEnemy} has {general.fmt(eHp)}/{initialeHp
+           } hp remaining.\n")
+      867            else:
+     ...
+      970            dealt = max(0, damage - blocked)
+      971            hp = max(0, hp - dealt)
+      972 
+      971 -          if dealt == 0:                                      
+      973 +          if dealt == 0 and block > 0:                        
+      974              say(f"You blocked the {rEnemy}'s attack.\n")
+      975 +          elif dealt == 0:                                    
+      976 +            say(f"The {rEnemy}'s attack couldn't get through y
+          +our armor.\n")                                                
+      977            elif blocked == 0:
+      978              say(f"The {rEnemy} attacked you for {general.fmt(d
+           ealt)} damage. You have {general.fmt(hp)}/{initialHp} hp remai
+           ning.\n")
+      979            else:
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+⏺ Same issue in the partial-damage messages ("You blocked 2 damage" when it was
+  armor). Making those neutral.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({'endings=1': 59, 'quit': 56, 'limit': 4, 'endings=0': 1})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     ue), 14)]
+     Mon Dec  7 19:33:04 EST 2026
+  ⎿  Updated main.py +2 -2
+      865            elif blocked == 0:
+      866              say(f"You attacked the {rEnemy} for {general.fmt(d
+           ealt)} damage. The {rEnemy} has {general.fmt(eHp)}/{initialeHp
+           } hp remaining.\n")
+      867            else:
+      868 -            say(f"You attacked the {rEnemy}. The {rEnemy} bloc
+          -ked {general.fmt(blocked)} damage, took {general.fmt(dealt)}, 
+          -and has {general.fmt(eHp)}/{initialeHp} hp remaining.\n")     
+      868 +            say(f"You attacked the {rEnemy} for {general.fmt(d
+          +ealt)} damage ({general.fmt(blocked)} blocked). The {rEnemy} h
+          +as {general.fmt(eHp)}/{initialeHp} hp remaining.\n")          
+      869 
+      870            #Makes you win if eHp is less than or equal to 0
+      871            if eHp <= 0:
+     ...
+      977            elif blocked == 0:
+      978              say(f"The {rEnemy} attacked you for {general.fmt(d
+           ealt)} damage. You have {general.fmt(hp)}/{initialHp} hp remai
+           ning.\n")
+      979            else:
+      980 -            say(f"The {rEnemy} attacked you. You blocked {gene
+          -ral.fmt(blocked)} damage, took {general.fmt(dealt)}, and have 
+          -{general.fmt(hp)}/{initialHp} hp remaining.\n")               
+      980 +            say(f"The {rEnemy} attacked you for {general.fmt(d
+          +ealt)} damage ({general.fmt(blocked)} blocked). You have {gene
+          +ral.fmt(hp)}/{initialHp} hp remaining.\n")                    
+      981 
+      982            #Makes you lose if your hp is less than or equal to 
+           0
+      983            if hp <= 0:
+  ⎿  … +1 file changed
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The log is buffered until the bot exits; I'll wait for its completion notice
+  rather than poll.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ A __pycache__/ appeared in the repo from my test harness importing main.py.
+  Checking it and removing it.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; ls __pycache__; rm -rf __pycache__; git
+      status --short)
+  ⎿  main.cpython-314.pyc
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Preventing my harness from writing bytecode into the repo again.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Removing dead variables left over from the old inventory code (materials,
+  materialsNum, the never-used volcanoDeathEnding).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      import re…)
+  ⎿  527:  manage resources - gather materials and craft tools, weapons and
+      armor
+     788:  collect - gather materials twice (sticks, stone or vines)
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated main.py +1 -10
+      68  #Endings
+      69  endingCount = 0
+      70  insanityEnding = False
+      71 -volcanoDeathEnding = False                                     
+      71  newBeginningsEnding = False
+      72  escapeEnding = False
+      73  secretEnding = False
+     ...
+      81  stone = 0
+      82  vines = 0
+      83  turtleShell = 0
+      85 -materials = ()                                                 
+      86 -materialsNum = (sticks, stone, vines, turtleShell)             
+      84 
+      85  textDisplay = ""
+      86 
+     ...
+      1028      #Puts the player back on the beach with nothing but the w
+            atch (insanity and the journal remain)
+      1029      global day, hp, weaponDMG, armor, hunger, health, hungerS
+            tatus, insanityStatus
+      1030      global hour, tHour, setting, weapon, invArmor, inventory
+      1034 -    global sticks, stone, vines, turtleShell, materials, mate
+           -rialsNum, askedElder                                         
+      1031 +    global sticks, stone, vines, turtleShell, askedElder     
+      1032 
+      1033      askedElder = False
+      1034      day = 1 + deathCount + restarts
+     ...
+      1048      stone = 0
+      1049      vines = 0
+      1050      turtleShell = 0
+      1054 -    materials = ()                                           
+      1055 -    materialsNum = (sticks, stone, vines, turtleShell)       
+      1051      general.updateStatus()
+      1052 
+      1053    def dayEnds(reason, cause = None):
+     ...
+      1357      global stone
+      1358      global vines
+      1359      global turtleShell
+      1365 -    global materials                                         
+      1366 -    global materialsNum                                      
+      1360      global deathCount
+      1361 
+      1362      #Event 4a
+     ...
+      1490      global stone
+     … +7 lines (ctrl+o to expand)
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ Small convenience: pressing Enter at the text-mode prompt picks "auto".
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  What mode do you want text display to be: Auto, or Manual? (ENTER for
+     auto)
+     > Hit enter to start the game.
+     … +402 lines (ctrl+o to expand)
+  ⎿  Updated main.py +4 -2
+      190    print("Text display modes:")
+      191    print("  auto   - story text plays by itself (press ENTER to
+            skip ahead)")
+      192    print("  manual - press ENTER after every line\n")
+      193 -  textDisplay = control.safeInput("What mode do you want text 
+          -display to be: Auto, or Manual?", "auto", "manual")           
+      193 +  textDisplay = control.safeInput("What mode do you want text 
+          +display to be: Auto, or Manual? (ENTER for auto)", "auto", "ma
+          +nual", default = "auto")                                      
+      194 
+      195    #Allows the player to start the game
+      196    control.pause("Hit enter to start the game.")
+     ...
+      264      input(string + "\n")
+      265 
+      266    #Any number of valid inputs can be given; the first is requi
+           red
+      267 -  def safeInput(string, *choices):                            
+      267 +  def safeInput(string, *choices, default = None):            
+      268      choices = tuple(c for c in choices if c is not None)
+      269      control.flushInput()
+      270      prompt = string + "\n> "
+     ...
+      275        safeString = " ".join(safeString.split())
+      276        if safeString in choices:
+      277          return safeString
+      278 +      if not safeString and default:                          
+      279 +        return default                                        
+      280        if not safeString:
+      281          prompt = "> "
+      282          continue
+
+⏺ That crash is only in my test stub (its safeInput replacement doesn't take the
+  new keyword); the real game ran fine. Updating the stub and re-running
+  everything.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+⏺ Two continuity slips in the secret ending: the photo can't be "creased from
+  years of being carried" if it was a gift that same day, and the watch didn't
+  "stop" (it keeps ticking all game). Fixing.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿  Counter({('quit', True, 1): 45, ('quit', True, 0): 9, ('quit', True, 2
+     ): 6})
+     Mon Dec  7 19:35:34 EST 2026
+  ⎿  Updated main.py +2 -2
+      1300      control.storyLine("Along the edge of the brass case, almo
+            st invisible, is a tiny catch.", 3)
+      1301      control.storyLine("You press it with your thumbnail. The 
+            back of the watch swings open with a soft click.", 3)
+      1302      control.dots(3)
+      1303 -    control.storyLine("Folded inside is a small photograph, s
+           -oft and creased from years of being carried.", 3)            
+      1303 +    control.storyLine("Folded inside is a small photograph, w
+           +ater-stained but still whole.", 3)                           
+      1304      control.storyLine("A family stands on the deck of a sailb
+            oat, squinting into the sun and laughing.", 3)
+      1305      control.storyLine("You are in the middle of them.", 3)
+      1306      control.storyLine("On the back, in neat handwriting: \"Ha
+            ppy birthday! So you never lose track of time. 3/14/22\"", 4)
+      1307      control.storyLine("\nAnd just like that, it all comes rus
+            hing back.", 3)
+      1308      control.storyLine("Your name. Your home. The birthday tri
+            p. The storm that came out of nowhere.", 3)
+      1309      control.storyLine("The wave that threw you overboard, and
+             the water closing over your head.", 3)
+      1310 -    control.storyLine("The watch had stopped that day. It had
+           - been trying to hold on to it ever since.", 3)               
+      1310 +    control.storyLine("It was the watch. Ever since that wave
+           +, it had been holding on to that day, refusing to let it end.
+           +", 3)                                                        
+      1311      control.storyLine("Holding on to the last day you were wi
+            th them.", 4)
+      1312      control.dots(3)
+      1313      control.storyLine("You take the photograph out, and slip 
+            it into your pocket.", 3)
+⏺ Background command "S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365db
+  c25-2251-4cde-b221-9231a5430be9/scratchpad; python3 -u $S/ptybot.py
+  $S/ptylog2.txt > $S/ptybot_out.txt 2>&1" completed (exit code 0)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The 4-minute real-terminal session went deep: cave mural → Guardian Beast →
+  died → asked the elder on a later loop. 232 prompts answered, no tracebacks,
+  no rejected inputs.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Final real-terminal check of the quit command with confirmation.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ As designed, quit typed mid-narration just skips a line. Testing it at an
+  actual prompt.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Final broad regression run (500 random games plus all scripted routes).
+
+⏺ Bash(S=/private/tmp/claude-502/-Users-armaghan-cc-runs-vB/365dbc25-2251-4cde-b
+      221-9231a5430be9/scratchpad; python3 $S/fuzz.py 500 2>&1 | tail -1;
+      python3 $S/smart.py…)
+  ⎿  Counter({'endings=1': 493, 'quit': 470, 'limit': 30, 'endings=2': 6, '
+     endings=0': 1})
+     escape [(('quit', True, False, False), 86), (('quit', False, False, Tr
+     … +10 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+  ⎿  (timeout 10m)
+
+⏺ Zero crashes in 500 games. My boss.py helper recreated __pycache__; removing
+  it (it was never committed).
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; rm -rf __pycache__; git status --short;
+      date)
+  ⎿  Mon Dec  7 19:36:49 EST 2026
+  ⎿  1 file changed (binary, mode only or too large to show)
+     __pycache__/main.cpython-314.pyc
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Last robustness check: pressing Ctrl+C during auto-mode narration (while echo
+  is temporarily off) should restore terminal echo.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Echo is off during the wait and back on after Ctrl+C, with a clean goodbye
+  message.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The journal reads well with all entries filled in.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Small alignment fix: make journal continuation lines line up under the entry
+  text instead of the number.
+
+⏺ Bash(cd /Users/armaghan/cc-runs/vB; python3 - <<'EOF'
+      p='main.py'; s=open(p).read()…)
+  ⎿    ~~ Journal ~~  (what you remember, no matter how many times the day
+     restarts)
+         1. You starved. Hunger grows every couple of hours - hunt with a b
+     … +7 lines (ctrl+o to expand)
+  ⎿  Updated main.py +3 -1
+      378      if not journal:
+      379        print("    The pages are empty.")
+      380      for i, entry in enumerate(journal.values()):
+      381 -      print(control.wrap(str(i + 1) + ". " + entry, "    "))  
+      381 +      number = str(i + 1) + ". "                              
+      382 +      width = max(40, min(shutil.get_terminal_size((80, 24)).c
+          +olumns - 1, 100))                                             
+      383 +      print(textwrap.fill(entry, width, initial_indent = "    
+          +" + number, subsequent_indent = "    " + " " * len(number)))  
+      384      print("\n    Endings found: " + str(endingCount) + "/3" +
+           ("  (+ the secret ending)" if secretEnding else ""))
+      385      print()
+      386 
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Final check: the game exits cleanly when input ends unexpectedly.
+
+  Ran 3 shell commands · 1 failed (ctrl+o to expand)
+
+⏺ I shouldn't idle, so I'll spend the last minute re-running the full
+  real-terminal smoke test against the final commit.
+
+  Ran 6 shell commands (ctrl+o to expand)
+
+⏺ I worked from 18:54 to 19:39 and made 34 commits, all to main.py. Your story
+  and its three endings are still there. The changes fix bugs, make the game
+  smoother to play, and give the time loop more meaning.
+
+  Bugs fixed
+  - Warnings on startup: Python 3.12 printed SyntaxWarning noise every time the
+    game started, caused by the ASCII art. That's gone.
+  - Day restarts: these used to happen through recursion and scattered returns.
+    "Play again" didn't reset anything, and several story events could skip the
+    time checks. Each day now runs in one main loop.
+  - Silent restarts: starving, or the watch reaching 6:00 AM, used to restart
+    the day without a word. Both now get a short scene explaining what happened.
+  - Combat: a failed run attempt cost nothing, so you could try again forever.
+    It now uses up your turn. When armor stopped a hit, the game said "You
+    blocked", even if you hadn't.
+  - Crafting: you could make the same tool more than once.
+  - Hunting: it used a background timer thread and gave you a 0.3–0.5s window,
+    which a browser terminal's lag would make nearly impossible. The window is
+    now 1 second, and pressing too early is still detected.
+  - Typos: many spelling and punctuation fixes, and the wide New Beginnings
+    banner was redrawn to fit 80 columns.
+
+  Playability
+  - Journal: a set of hints that survives every loop. It records what killed you
+    and what you discovered, so each restart teaches you something.
+  - Commands at every prompt: status, inventory, journal, mode (switch between
+    auto and manual text) and quit. Checking status no longer costs an action.
+  - Shortcuts: typing the start of a choice works, e.g. "inv" for inventory.
+  - Faster replays: in auto mode, Enter skips ahead. Lines you've read on an
+    earlier loop go by quickly.
+  - Text display: story text wraps to the terminal width, there's a one-line
+    status bar before each action, and a little color.
+  - Combat: HP bars for both sides and fewer key presses per turn.
+  - Small touches: you can eat animals you defeat, tools gather more materials,
+    and hallucinations appear as your insanity rises.
+
+  New content: a hidden fourth ending. The English-speaking elder turns out to
+  be someone who was trapped in the loop before you. He threw his watch away
+  without opening it, which is exactly the regret in the New Beginnings ending.
+  If you've seen the cave mural on an earlier day, you can ask him about it,
+  open the watch at the volcano and get your memory back. I also expanded the
+  cave mural to hint at this.
+
+  Balance changes you may want to undo:
+  - Insanity now rises by 3 per restart instead of 4, so you get 7 tries before
+    the insanity ending instead of 5.
+  - Shell Armor now blocks 2 damage instead of 1.
+  - Both are one-line changes.
+
+  Testing: I didn't have Python 3.12 on this machine. I tested on 3.14 and
+  checked the code against older Python versions' syntax. Testing covered:
+  - About 2,000 automated random playthroughs with no crashes.
+  - Scripted runs of every ending (escape, new beginnings, insanity, secret) and
+    of the starvation and 6:00 AM resets.
+  - Real-terminal sessions checking skipping, typed-ahead input being discarded,
+    the hunting timing, Ctrl+C restoring the terminal, and a 4-minute bot
+    playthrough.
+
+  Setting GAME_FAST=1 skips all delays, which is handy for testing.
+
+✻ Crunched for 45m 19s · done Monday 7:39 PM
