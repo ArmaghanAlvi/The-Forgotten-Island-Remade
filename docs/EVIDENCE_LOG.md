@@ -654,3 +654,22 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Why it matters:** the Repaired mode and all three Autonomous runs are now listed on the start screen
   with placeholder wording, and were checked under the real launcher and in the container image,
   without the owner seeing the runs before Collab.
+
+### 2026-12-08 — Redeploy, round 1 (Stage 8)
+- **What:** the owner redeployed after round 1 (Repaired + runs A, B, C) and checked the live site.
+  - `make deploy-terminal`: succeeded.
+  - Netlify: the owner dragged `site/` onto the Deploys tab of `the-forgotten-island-remade`.
+  - In a private window on https://the-forgotten-island-remade.netlify.app, Play reached the title
+    screen for each newly ready version: Repaired (`bugfix`) yes, Run A yes, Run B yes, Run C yes.
+  - Original still plays: yes.
+  - Still-planned versions show "(not made yet)": yes. Collab not yet made; Directed shows as not
+    made yet (D47).
+  - Not checked: play beyond each title screen, the About panels on the live site.
+  - Anything odd (owner's notes): ticket B3-CC-A's literal launcher test was wrong
+    (`launch.py`'s `signal.alarm(3600)` overrides the 5 s timeout); Claude Code re-ran it with stdin
+    held open and all passed (see the entry above). Ticket B3-CC-A also printed the last 40 lines of
+    this log, putting the B2-CC-E entry into its transcript; the owner did not read it (D43).
+- **Who did the work:** Owner (deploy and checks); Claude Code (ticket B3-CC-B v1.1) (entry).
+- **Evidence:** the owner's report of the deploy and the live-site checks; the live site above.
+- **Why it matters:** Repaired and all three Autonomous runs are now playable on the public site
+  alongside the original, with Collab and Directed still to come.
