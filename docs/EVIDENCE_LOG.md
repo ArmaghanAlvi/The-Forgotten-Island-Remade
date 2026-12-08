@@ -610,3 +610,47 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Why it matters:** the runs are judged on what was committed, under the same checks; and the
   checks' limit (the bot can't play past the first prompt of any run) is on record before anyone
   reads the code.
+
+### 2026-12-08 — Stage 8 round 1: Repaired and runs A–C registered (not yet deployed)
+- **What:** Claude Code marked `bugfix`, `vA`, `vB` and `vC` as `"ready"` in `site/versions.json`
+  (the owner's facts: all four load per `RUN_CHECKS.md`, no ticket F, none held back). `modes`,
+  `spectrum`, `original` and `collab` not touched.
+  **Repaired (`bugfix`):** placeholder summary (D46); `labor` = "Fix tickets approved: 15 of 15",
+  "Lines changed vs original: +42 / −13"; `changes` = the 15 ticket titles from
+  `docs/bugfix-tickets/TICKETS.md`, as written; `download` left `null`. The ticket's count command
+  (`git diff original-frozen --numstat -- bugfix-version/main.py`) gives +1848 / −0, because
+  `bugfix-version/` didn't exist at that tag. The owner chose +42 / −13 (`original-frozen:original-version/main.py`
+  vs `bugfix-version/main.py`; matches `ALL_FIXES.diff`).
+  **Runs A–C:** status, the shared placeholder summary (D46, "[Placeholder, D46] Claude Code working
+  alone from the one prompt below…") and `prompt` = the exact contents of `docs/RUN_PROMPT.txt`
+  (trailing newline included). `labor`/`changes` left empty, and no `docs/COMPARISON.md`: both wait
+  until after Collab (D43, D47).
+  **Checks:**
+  - Launcher, local (Python 3.14): with the ticket's command (`printf '\n' |`, 5 s alarm), vA, vB
+    and vC passed; `bugfix` ended in `EOFError`, and so does `original` under the same command.
+    The cause is the harness, not the fixes: `launch.py`'s `signal.alarm(3600)` replaces the 5 s
+    alarm, so the game reads until stdin closes. Re-run with stdin held open and killed from outside
+    after 5 s: original, bugfix, vA, vB and vC all **pass** (output, starts with the clear code, no
+    traceback, still waiting for input). `collab` refused ("isn't available yet").
+  - Start screen: `make site`; `versions.json` served over HTTP and parses. In the desktop app's
+    browser: Repaired, Run A, Run B and Run C enabled; Directed disabled ("not made yet"). Play was
+    not clicked. Each About panel was rendered with the page's own `renderAbout()` from the console
+    (no terminal iframe loaded). All four show the placeholder summary; A–C show the prompt, which
+    matches `RUN_PROMPT.txt`; Repaired shows 2 labor rows and 15 changes.
+  - Container (`make docker-build`, local only, Python 3.12.16, read-only `/app`): the ticket's form
+    (`printf '\n' | timeout 5`): vA, vB, vC **pass**; original and bugfix end in `EOFError`, same as
+    locally. With stdin held open, all five **pass** (exit 124: timed out waiting for input).
+    `collab` refused.
+  **Keeping A/B/C off screen (D43, D49):** every run of vA/vB/vC wrote to `$TMPDIR/b3a-*` files.
+  Only verdict lines were printed, and the files were deleted afterwards. Nothing under
+  `docs/evidence/runs/` or `claude-version/` was opened. One slip: to match this log's format, the
+  session printed the last 40 lines of `EVIDENCE_LOG.md`, which put the B2-CC-E entry (the runs'
+  line counts and some described behavior) into the transcript. That entry was already in the log;
+  no run output was shown.
+  No containers or servers left running. `make check-original` → OK. Not deployed: the live Fly
+  terminal and Netlify site don't have these versions until the owner redeploys (D20).
+- **Who did the work:** Claude Code (ticket B3-CC-A v1.1)
+- **Evidence:** `git diff site/versions.json`; check scripts in `scratch/` (`b3a_*`, not committed).
+- **Why it matters:** the Repaired mode and all three Autonomous runs are now listed on the start screen
+  with placeholder wording, and were checked under the real launcher and in the container image,
+  without the owner seeing the runs before Collab.
