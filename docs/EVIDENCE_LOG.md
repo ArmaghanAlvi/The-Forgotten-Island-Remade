@@ -673,3 +673,27 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Evidence:** the owner's report of the deploy and the live-site checks; the live site above.
 - **Why it matters:** Repaired and all three Autonomous runs are now playable on the public site
   alongside the original, with Collab and Directed still to come.
+
+### 2026-12-08 — Collab setup (Stage 7)
+- **What:** Claude Code set up the starting point for Collab (the Directed version).
+  - **Starting copy (D8):** `collab-version/` was empty. `collab-version/main.py` was written from
+    `git show baseline-v1:bugfix-version/main.py`; SHA-256
+    `a8dd4b523b046b7e7f26b325881e165f68affdd45b05cec0b7e4e020966cf533`, equal to the tag's file.
+    Nothing else is in the folder.
+  - **Log file (D45):** `docs/collab/COLLAB_LOG.md` created as a skeleton (starting point and hash,
+    who decides, setup line, empty Sessions and Changes tables, Summary heading for wrap-up).
+  - **How Collab runs (D50):** The owner decided Collab runs as their normal workflow (D50, amends
+    D44 and D45): no settings changes, no kickoff message, about an hour of free work in a fresh
+    desktop session and a fresh claude.ai chat. Nothing technically or by instruction keeps the
+    session out of the run files; ticket B3-CC-E checks the session log for any access to them and
+    builds COLLAB_LOG.md's tables from it. Pre-Collab checks by the owner (counts and dates only, no
+    contents read): the repo's auto-memory folder was empty (0 files); CLAUDE.md was last changed
+    Dec 6 (0ae6b72), before the runs started Dec 7, 18:54.
+  Nothing under `claude-version/`, `docs/evidence/runs/`, `docs/RUN_CONDITIONS.md`,
+  `docs/COMPARISON.md`, `site/versions.json`, `~/cc-runs` or `~/cc-exports` was opened; only the
+  latest entry of this log was read. `make check-original` → OK.
+- **Who did the work:** Claude Code (ticket B3-CC-C v1.1); decisions by Owner.
+- **Evidence:** `collab-version/main.py`; `docs/collab/COLLAB_LOG.md`; `git show baseline-v1:bugfix-version/main.py | shasum -a 256`.
+- **Why it matters:** Collab starts from the tagged repaired baseline. The log skeleton is ready, but
+  under D50 nothing writes to it during Collab; ticket B3-CC-E rebuilds it afterwards from the
+  session log.
