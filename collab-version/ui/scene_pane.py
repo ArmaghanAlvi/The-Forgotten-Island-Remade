@@ -24,8 +24,9 @@ from ui.loop import Key, Mouse
 from ui.term import BAD, DIM, GOOD, TEXT
 from ui.widgets import Button, draw_box, draw_tooltip
 
-FLASH_SECONDS = 0.8
+FLASH_SECONDS = 1.2
 INVENTORY_LABEL = "Inventory"
+INVENTORY_HINT = "Esc or Inventory to close"
 
 # Numbers where going up is good, and where going up is bad. Contract section 4.
 UP_IS_GOOD = ("hp", "attack", "armor")
@@ -400,5 +401,5 @@ class ScenePane:
             fg = self.flash_color("material:" + name, now)
             term.put(cx, cy, f"{label} {mats.get(name, 0)}"[:col_w], fg, bold=fg is not TEXT)
 
-        draw_tooltip(term, r, "Esc or Inventory closes this", DIM)
+        draw_tooltip(term, r, INVENTORY_HINT, DIM)
 

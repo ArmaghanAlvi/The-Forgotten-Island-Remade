@@ -12,11 +12,16 @@ and scene pane keep drawing underneath.
     rest(ui, healed) -> None
 
 Extras beyond the contract:
-    draw_open_menu(ui, term, now)   draws the menu that is open but not
-        waiting for input (between two menu() calls). A UI can add it as a
-        background layer so the box doesn't vanish if it redraws in between.
-    layout_menu(overlay, art, options, message, title)   pure geometry,
-        used by MenuView and the tests.
+    draw_open_menu(ui, term, now)   draws the overlay that is open but not
+        waiting for input (between two calls). TerminalUI draws it as a
+        background layer, so the box stays solid until close_menu fades it.
+    set_open(ui, view) / open_view(ui) / discard_open(ui)
+        the overlay that is "open": the last menu or notice, the hunt box after
+        hunt_result, or the combat box during a fight. Anything with
+        draw(term, rect, now) can be open; close_menu fades whichever it is.
+    layout_menu(overlay, art, options, message, title, tooltips)   pure geometry,
+        used by MenuView and the tests. Hover reasons wrap onto up to
+        MAX_TOOLTIP_LINES rows at the bottom of the box.
 
 Geometry: the box is layout.overlay. When its contents don't fit (the craft
 list on a 120x34 window), it first tries removing the gaps between button
@@ -32,9 +37,11 @@ from dataclasses import dataclass, field
 from .layout import Rect
 from .loop import Key, Mouse, Resize, View
 from .term import TEXT
-from .widgets import Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip, wrap_text
+from .widgets import (Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip,
+                      tooltip_lines, tooltip_width, wrap_text)
 
 __all__ = ["choose", "menu", "notice", "close_menu", "rest", "draw_open_menu",
+           "set_open", "open_view", "discard_open",
            "layout_menu", "button_columns", "MenuView", "MenuButton", "MenuGeometry"]
 
 FADE_STEPS = 8          # contract section 7: 6-10 steps
@@ -48,6 +55,7 @@ COL_GAP = 2             # columns between the two button columns
 MIN_BUTTON_W = 24       # single-column buttons are at least this wide (if they fit)
 ART_MARGIN_X = 2        # a grown box leaves at least this much art on each side
 ART_MARGIN_Y = 1        # ... and above and below
+MAX_TOOLTIP_LINES = 3   # hover reasons wrap onto at most this many rows
 
 
 # --------------------------------------------------------------------------
@@ -107,18 +115,20 @@ class MenuGeometry:
     message: list[str]          # wrapped message lines, already cut to fit
     message_y: int              # row of the first message line
     buttons: list[Rect]
-    tooltip_y: int              # the box's bottom inner line (disabled reasons)
+    tooltip_y: int              # first of the box's bottom inner lines (disabled reasons)
     content_w: int = 0
     compact: bool = False       # True when labels had to be cut to one line
+    tooltip_lines: int = 1      # rows kept for the hover reason (wrapped)
 
 
-def _measure(options, message, w: int, gap_y: int, max_lines=None):
+def _measure(options, message, w: int, gap_y: int, max_lines=None, tooltips=()):
     content_w = max(1, w - 2 * PAD_X)
     msg = wrap_text(message, content_w) if message else []
     _, buttons_h = _place_buttons(options, 0, 0, content_w, gap_y, max_lines)
     sep = 1 if msg and options else 0
     content_h = len(msg) + sep + buttons_h
-    return msg, content_h, content_h + 3   # + top border, tooltip line, bottom border
+    tips = tooltip_lines(tooltips, tooltip_width(w), MAX_TOOLTIP_LINES)
+    return msg, content_h, content_h + 2 + tips   # + top border, tooltip lines, bottom border
 
 
 def _centered(art: Rect, w: int, h: int) -> Rect:
@@ -126,13 +136,17 @@ def _centered(art: Rect, w: int, h: int) -> Rect:
 
 
 def layout_menu(overlay: Rect, art: Rect | None, options: list[str],
-                message: str | None = None, title: str | None = None) -> MenuGeometry:
+                message: str | None = None, title: str | None = None,
+                tooltips=()) -> MenuGeometry:
     """Where the box, the message and each button go.
 
     The box is `overlay` when everything fits. Otherwise, in order of
     preference: drop the gaps between button rows, widen the box, grow it
     (up to `art` minus a margin), and finally cut labels to one line.
+    `tooltips` are the hover reasons; enough bottom rows are kept for the
+    longest one wrapped (up to MAX_TOOLTIP_LINES).
     """
+    tooltips = [t for t in (tooltips or ()) if t]
     art = art or overlay
     max_w = max(overlay.w, art.w - 2 * ART_MARGIN_X)
     max_h = max(overlay.h, art.h - 2 * ART_MARGIN_Y)
@@ -144,7 +158,7 @@ def layout_menu(overlay: Rect, art: Rect | None, options: list[str],
     for limit in (overlay.h, max_h):            # 1: keep the height, 2: let it grow
         for w in widths:
             for gap in (1, 0):
-                msg, content_h, need = _measure(options, message, w, gap)
+                msg, content_h, need = _measure(options, message, w, gap, None, tooltips)
                 if need <= limit:
                     chosen = (w, max(overlay.h, need), gap, msg, content_h, None)
                     break
@@ -156,7 +170,7 @@ def layout_menu(overlay: Rect, art: Rect | None, options: list[str],
     compact = chosen is None
     if compact:                                  # last resort: one-line labels
         w, gap, max_lines = max_w, 0, 1
-        msg, content_h, need = _measure(options, message, w, gap, max_lines)
+        msg, content_h, need = _measure(options, message, w, gap, max_lines, tooltips)
         if need > max_h and msg:
             room = max(0, len(msg) - (need - max_h))
             msg = msg[:room]
@@ -170,12 +184,13 @@ def layout_menu(overlay: Rect, art: Rect | None, options: list[str],
     box = overlay if (w, h) == (overlay.w, overlay.h) else _centered(art, w, h)
     content_w = w - 2 * PAD_X
     x0 = box.x + PAD_X
-    tooltip_y = box.y + box.h - 2
-    area_top, area_h = box.y + 1, box.h - 3     # rows between the top border and the tooltip line
+    tips = tooltip_lines(tooltips, tooltip_width(w), MAX_TOOLTIP_LINES)
+    tooltip_y = box.y + box.h - 1 - tips
+    area_top, area_h = box.y + 1, box.h - 2 - tips   # rows between the top border and the tooltip lines
     top = area_top + max(0, (area_h - content_h) // 2)
     sep = 1 if msg and options else 0
     rects, _ = _place_buttons(options, x0, top + len(msg) + sep, content_w, gap, max_lines)
-    return MenuGeometry(box, msg, top, rects, tooltip_y, content_w, compact)
+    return MenuGeometry(box, msg, top, rects, tooltip_y, content_w, compact, tips)
 
 
 # --------------------------------------------------------------------------
@@ -259,6 +274,7 @@ class MenuView(View):
                  disabled: dict[str, str] | None = None, message: str | None = None,
                  fade_in: tuple | None = None) -> None:
         self.ui = ui
+        self.uses_dim = fade_in is not None
         self.title = title
         self.options = list(options)
         self.disabled = dict(disabled or {})
@@ -287,7 +303,8 @@ class MenuView(View):
         key = (overlay, art)
         if key != self._key:
             self._key = key
-            self.geometry = layout_menu(overlay, art, self.options, self.message, self.title)
+            self.geometry = layout_menu(overlay, art, self.options, self.message, self.title,
+                                        list(self.disabled.values()))
             for b, r in zip(self.group.buttons, self.geometry.buttons):
                 b.rect = r
         return self.geometry
@@ -328,7 +345,7 @@ class MenuView(View):
             draw_text_centered(term, Rect(g.box.x + PAD_X, 0, g.content_w, 1),
                                g.message_y + i, line, TEXT)
         self.group.draw(term)
-        draw_tooltip(term, g.box, self.group.hovered_tooltip(), TEXT)
+        draw_tooltip(term, g.box, self.group.hovered_tooltip(), TEXT, g.tooltip_lines)
 
     def on_event(self, ev) -> None:
         if isinstance(ev, Mouse):
@@ -371,28 +388,42 @@ class _TimedView(View):
             _state(self.ui).last_mouse = (ev.x, ev.y)
 
 
-class _CloseFade(_TimedView):
-    """Box contents dim to black, then the art under the box comes back from black."""
+def _box_of(view, rect):
+    """The rect a view's box covers: a menu's (possibly grown) box, else the overlay rect."""
+    sync = getattr(view, "sync", None)
+    if sync is not None:
+        g = sync(rect)
+        return g.box if g is not None else None
+    return rect
 
-    def __init__(self, ui, menu_view: MenuView, duration: float = CLOSE_FADE) -> None:
+
+class _CloseFade(_TimedView):
+    """Box contents dim to black, then the art under the box comes back from black.
+    Works for any open overlay (a menu, the hunt box, the combat box)."""
+
+    uses_dim = True
+
+    def __init__(self, ui, menu_view, duration: float = CLOSE_FADE) -> None:
         super().__init__(ui, duration)
         self.menu_view = menu_view
         self._rects: set = set()
 
     def draw(self, term, rect, now: float) -> None:
         st = _state(self.ui)
-        g = self.menu_view.sync(rect)
-        if g is None:
+        if rect is None:
             return
-        for old in self._rects - {g.box}:
+        box = _box_of(self.menu_view, rect)
+        if box is None:
+            return
+        for old in self._rects - {box}:
             _set_dim(self.ui, st, old, 1.0)
-        self._rects = {g.box}
+        self._rects = {box}
         p = _step(self.progress(now))
         if p < 0.5:                               # first half: the box fades out
             self.menu_view.draw(term, rect, now)
-            _set_dim(self.ui, st, g.box, 1.0 - 2 * p)
+            _set_dim(self.ui, st, box, 1.0 - 2 * p)
         else:                                     # second half: the art fades in
-            _set_dim(self.ui, st, g.box, 2 * p - 1.0)
+            _set_dim(self.ui, st, box, 2 * p - 1.0)
         if p >= 1.0:
             self._final_drawn = True
 
@@ -400,6 +431,8 @@ class _CloseFade(_TimedView):
 class _DimView(_TimedView):
     """Dims rect_fn() from `start` to `end` in even steps; draws `under` (an
     open menu) on top without letting it take input."""
+
+    uses_dim = True
 
     def __init__(self, ui, rect_fn, start: float, end: float, duration: float,
                  under: MenuView | None = None) -> None:
@@ -452,7 +485,8 @@ def notice(ui, text: str, button: str = "OK") -> None:
 
 
 def close_menu(ui, fade: bool = True) -> None:
-    """Take the box away so only the art shows; with fade, over about 0.4 s."""
+    """Take the open box away (a menu, the hunt box or the combat box) so only the
+    art shows; with fade, over about 0.4 s."""
     st = _state(ui)
     view, st.open_view = st.open_view, None
     if view is None:
@@ -464,12 +498,39 @@ def close_menu(ui, fade: bool = True) -> None:
             _undim_all(ui, st)
 
 
-def draw_open_menu(ui, term, now: float) -> None:
-    """Background layer: the open menu, drawn without taking input."""
-    view = _state(ui).open_view
+def set_open(ui, view) -> None:
+    """Make `view` the open overlay: drawn between calls, faded by close_menu.
+    None closes it at once, without a fade."""
+    _state(ui).open_view = view
+
+
+def open_view(ui):
+    return _state(ui).open_view
+
+
+def discard_open(ui) -> None:
+    """Forget the open overlay without a fade (e.g. once death() has blacked out the right half)."""
+    st = _state(ui)
+    st.open_view = None
+    _undim_all(ui, st)
+
+
+def _overlay_rect(ui):
+    get = getattr(ui, "overlay_rect", None)
+    if get is not None:
+        return get()
     layout = getattr(ui, "layout", None)
-    if view is not None and _usable(layout):
-        view.draw(term, layout.overlay, now)
+    return layout.overlay if _usable(layout) else None
+
+
+def draw_open_menu(ui, term, now: float) -> None:
+    """Background layer: the open overlay, drawn without taking input."""
+    view = _state(ui).open_view
+    if view is None:
+        return
+    rect = _overlay_rect(ui)
+    if rect is not None:
+        view.draw(term, rect, now)
 
 
 def rest(ui, healed: float) -> None:

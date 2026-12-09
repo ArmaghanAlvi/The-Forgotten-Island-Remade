@@ -3,11 +3,16 @@
 Top part of the box: the arena. A ground line with "@" on the left and the
 enemy's first letter (uppercase) on the right, each with an HP bar above it.
 Bottom part: Attack / Block / Heal / Focus as a 2x2 grid and a smaller Run
-button centered below. The box's bottom line shows the hovered button's help
-text (game.mechanics.COMBAT_HELP).
+button centered below. The box's bottom lines show the hovered button's help
+text (game.mechanics.COMBAT_HELP), wrapped onto up to 3 rows; the rows are kept
+for the longest help text, so the buttons don't move while hovering. When the
+box is too short for that (the 46x16 minimum), Run becomes a one-row button.
+The ground is "▔" in the scene's ground color (art.scenes.ground_style).
 
 Called by TerminalUI (T4) with the ui object described in T4 requirement 6;
-only ui.run(view) and ui.term are used here.
+ui.run(view) and ui.term are used here, and ui.scene_pane.scene if present.
+Between calls the combat box is the open overlay (ui.menus.set_open), so the
+UI keeps drawing it when it redraws in between (e.g. ui.log).
 
     begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max)
     choose(ui, can_run) -> "attack" | "block" | "heal" | "focus" | "run"
@@ -27,11 +32,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from art.scenes import ground_style
 from game.mechanics import COMBAT_HELP
 from ui.layout import Rect
 from ui.loop import Key, Mouse, Tween, View
 from ui.term import BAD, BLACK, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, TEXT
-from ui.widgets import Button, ButtonGroup, draw_box, draw_text_centered, wrap_text
+from ui.widgets import (Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip,
+                        tooltip_lines, tooltip_width, wrap_text)
 
 # ---- timings (seconds) -----------------------------------------------------------------
 FLASH_SECONDS = 0.4          # damage / heal flash on the symbol
@@ -49,7 +56,8 @@ FADE_STEPS = 8
 LOW_HP_FRACTION = 0.2        # bar is BAD at 20% of max or less
 RUN_DISABLED = "You can't run from this fight"
 HINT = "1-5, arrows + Enter, or click"
-GROUND = (120, 100, 70)
+GROUND_CHAR = "▔"
+MAX_TIP_LINES = 3
 
 ACTIONS = ["attack", "block", "heal", "focus", "run"]
 LABELS = {a: a.capitalize() for a in ACTIONS}
@@ -103,19 +111,32 @@ class CombatLayout:
     bar_y: int
     label_y: int | None         # row for "You" / enemy name, when there is room
     buttons: dict               # action -> Rect, in ACTIONS order
-    tooltip_y: int              # the box's bottom line (last inner row)
+    tooltip_y: int              # first of the box's bottom inner rows (help text)
+    tooltip_lines: int = 1      # how many rows the help text may use
 
 
 ARENA_MIN = 4                   # blank, bars, symbols, ground
 BUTTON_H = 3
+COMPACT_RUN_H = 1               # Run as a one-row button when the box is short
 
 
-def compute_layout(box: Rect) -> CombatLayout:
-    """Where everything goes inside the combat box (works for the 46x16 minimum and up)."""
+def tip_lines_for(width: int) -> int:
+    """Rows the help line needs in a box this wide: the longest help text wrapped (1-3)."""
+    texts = list(COMBAT_HELP.values()) + [RUN_DISABLED, HINT]
+    return tooltip_lines(texts, tooltip_width(width), MAX_TIP_LINES)
+
+
+def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
+    """Where everything goes inside the combat box (works for the 46x16 minimum and up).
+
+    tip_lines rows at the bottom are kept for the help text. If the buttons and the
+    arena don't fit above them, Run shrinks to one row."""
     x, y, w, h = box.x, box.y, box.w, box.h
-    tooltip_y = y + h - 2
-    avail = max(0, h - 3)                       # rows y+1 .. y+h-3
-    need = 3 * BUTTON_H
+    tip_lines = max(1, tip_lines)
+    tooltip_y = y + h - 1 - tip_lines
+    avail = max(0, h - 2 - tip_lines)           # rows y+1 .. tooltip_y-1
+    run_h = BUTTON_H if avail >= 3 * BUTTON_H + ARENA_MIN else COMPACT_RUN_H
+    need = 2 * BUTTON_H + run_h
     spare = max(0, avail - need - ARENA_MIN)
     gap_grid = 1 if spare >= 1 else 0           # between the two grid rows
     gap_run = 1 if spare >= 2 else 0            # between the grid and Run
@@ -139,7 +160,7 @@ def compute_layout(box: Rect) -> CombatLayout:
         "block": Rect(gx + btn_w + 2, top, btn_w, BUTTON_H),
         "heal": Rect(gx, row2, btn_w, BUTTON_H),
         "focus": Rect(gx + btn_w + 2, row2, btn_w, BUTTON_H),
-        "run": Rect(x + (w - run_w) // 2, run_y, run_w, BUTTON_H),
+        "run": Rect(x + (w - run_w) // 2, run_y, run_w, run_h),
     }
 
     # Arena rows, bottom up: ground, symbols, (gap), bars, (labels). With room to
@@ -151,7 +172,12 @@ def compute_layout(box: Rect) -> CombatLayout:
     symbol_y = ground_y - 1
     bar_y = symbol_y - (2 if roomy else 1)
     label_y = bar_y - 1 if roomy else None
-    return CombatLayout(box, arena, ground_y, symbol_y, bar_y, label_y, buttons, tooltip_y)
+    return CombatLayout(box, arena, ground_y, symbol_y, bar_y, label_y, buttons, tooltip_y, tip_lines)
+
+
+def layout_for(box: Rect) -> CombatLayout:
+    """compute_layout with as many help rows as this box's width needs."""
+    return compute_layout(box, tip_lines_for(box.w))
 
 
 # ---------------------------------------------------------------------------------------
@@ -258,6 +284,7 @@ class CombatState:
         self.group: ButtonGroup | None = None
         self.can_run = True
         self.active = False
+        self.scene: str | None = None            # ground color
 
     def side(self, who: str) -> Side:
         return self.player if who == "player" else self.foe
@@ -310,8 +337,9 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
     a = lay.arena
     if a.w < 20:
         return
-    # ground
-    term.put(a.x + 1, lay.ground_y, "▔" * max(0, a.w - 2), GROUND, BLACK)
+    # ground, colored by the scene (a blue "~" in the ocean)
+    ch, color = ground_style(st.scene, char=GROUND_CHAR)
+    term.put(a.x + 1, lay.ground_y, ch * max(0, a.w - 2), color, BLACK)
 
     num_w = max(len(f"{fmt_num(s.hp)}/{fmt_num(s.max_hp)}") for s in (st.player, st.foe))
     bar_w = max(5, min(14, (a.w - 8 - 2 * (num_w + 1)) // 2))
@@ -341,18 +369,16 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
 def draw_combat(term, rect, now: float, st: CombatState | None = None, choosing: bool = False) -> CombatLayout:
     """The whole box: border, arena, buttons and the help line."""
     st = st or _state
-    lay = compute_layout(rect)
+    lay = layout_for(rect)
     draw_box(term, rect, title=st.title())
     draw_arena(term, lay, st, now)
     group = st.ensure_group(lay)
     group.draw(term)
     tip = group.hovered_tooltip() if (choosing or group.hover is not None) else None
-    inner = rect.inset(2, 0)
     if tip:
-        line = tip if len(tip) <= inner.w else tip[: max(0, inner.w - 1)] + "…"
-        draw_text_centered(term, inner, lay.tooltip_y, line, TEXT)
+        draw_tooltip(term, rect, tip, TEXT, lay.tooltip_lines)
     elif choosing:
-        draw_text_centered(term, inner, lay.tooltip_y, HINT, DIM)
+        draw_tooltip(term, rect, HINT, DIM, lay.tooltip_lines)
     return lay
 
 
@@ -394,29 +420,15 @@ class TimedView(_ArenaView):
             self.done = True
 
 
-# Arrow keys over the 2x2 grid + Run. ButtonGroup's generic nearest-button search
-# would send Right from Heal to the centered Run button, so the grid is explicit.
-ARROWS = {
-    "attack": {"right": "block", "down": "heal"},
-    "block": {"left": "attack", "down": "focus"},
-    "heal": {"up": "attack", "right": "focus", "down": "run"},
-    "focus": {"up": "block", "left": "heal", "down": "run"},
-    "run": {"up": "heal"},
-}
-
-
 class ChooseView(_ArenaView):
+    """Arrow keys use ButtonGroup's own navigation: it prefers buttons in the same row
+    or column, so Right from Heal goes to Focus, and Down from either goes to Run."""
+
     choosing = True
 
     def on_event(self, ev) -> None:
         group = self.st.group
         if group is None:
-            return
-        if isinstance(ev, Key) and ev.name in ("up", "down", "left", "right") and group.focus is not None:
-            target = ARROWS[ACTIONS[group.focus]].get(ev.name)
-            if target is not None and not group.buttons[ACTIONS.index(target)].disabled:
-                group.focus = ACTIONS.index(target)
-                group._focus_by_mouse = False
             return
         label = group.on_event(ev)
         if label is not None and label in _BY_LABEL:
@@ -424,8 +436,20 @@ class ChooseView(_ArenaView):
             self.done = True
 
 
+class _OpenCombat:
+    """The combat box as the open overlay: drawn by the UI between combat calls."""
+
+    def __init__(self, st: CombatState) -> None:
+        self.st = st
+
+    def draw(self, term, rect, now: float) -> None:
+        draw_combat(term, rect, now, self.st, choosing=False)
+
+
 class EndView(View):
     """win/fled: an empty box with the message, then the box fades out (set_dim steps)."""
+
+    uses_dim = True
 
     def __init__(self, st: CombatState, message: str) -> None:
         self.st = st
@@ -481,10 +505,14 @@ class EndView(View):
 #                                 Public API (T4 calls these)
 # ---------------------------------------------------------------------------------------
 def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max) -> None:
+    from ui import menus
+
     global _state
     _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max)
     _state.active = True
+    _state.scene = getattr(getattr(ui, "scene_pane", None), "scene", None)
     st = _state
+    menus.set_open(ui, _OpenCombat(st))      # stays drawn between combat calls
 
     def start(now):
         for s in (st.player, st.foe):
@@ -510,6 +538,10 @@ def event(ui, who, kind, amount=0, hp=None) -> None:
 
 
 def end(ui, result, message="") -> None:
+    """lose: returns at once and leaves the box up; death() blacks out the right half
+    and then drops it. win/fled: the message, then the box fades away."""
+    from ui import menus
+
     st = _state
     st.active = False
     if result == "lose":
@@ -520,3 +552,5 @@ def end(ui, result, message="") -> None:
     finally:
         if view.dim_rect is not None:
             ui.term.set_dim(view.dim_rect, 1.0)
+        if isinstance(menus.open_view(ui), _OpenCombat):
+            menus.set_open(ui, None)

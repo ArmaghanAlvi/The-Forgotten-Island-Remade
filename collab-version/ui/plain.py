@@ -52,7 +52,7 @@ class PlainUI(GameUI):
         print(text, file=self.out, flush=True)
 
     def _sleep(self, seconds: float) -> None:
-        if seconds > 0:
+        if seconds > 0 and os.environ.get("FI_TEST_FAST", "") in ("", "0"):
             time.sleep(seconds)
 
     def _is_tty(self) -> bool:
@@ -167,7 +167,7 @@ class PlainUI(GameUI):
         try:
             for _ in range(count):
                 self._print(".")
-                self._sleep(seconds * AUTO_SPEED)
+                self._sleep(seconds)         # the original speed: never scaled by AUTO_SPEED
             self._discard_input()
         finally:
             if old is not None:

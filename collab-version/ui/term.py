@@ -8,10 +8,19 @@ other tickets may use:
       Without entering the context manager nothing touches the real terminal.
   Terminal.full_redraw()      next flush repaints every cell
   Terminal.clear_dims()       drop every set_dim rect
+  Terminal.dims_snapshot() / restore_dims(d)   save and put back the set_dim rects
   Terminal.poll_resize()      handle a pending SIGWINCH without reading input
   Terminal.restore()          undo everything __enter__ did (idempotent)
   Terminal.bytes_sent / frames_sent   counters for performance checks
+  Terminal.requeue_resize()   make the next read_events/poll_resize report a Resize again
+                              (for code that drains input and must not swallow a resize)
+  Terminal.put(..., italic=True)   italic text (SGR 3); xterm.js supports it
+  strip_escapes(text)         remove ANSI escape sequences; put() does this itself, so a
+                              raw "\x1b[3m" can never show up as "[3m" on screen
   InputParser                 pure bytes -> events parser (tested on its own)
+
+A cell is (char, fg, bg, attrs). attrs is an int bit mask: ATTR_BOLD | ATTR_ITALIC.
+ATTR_BOLD is 1, so a bold cell's attrs still compares equal to True.
 
 The events Key, Mouse and Resize live here so term.py has no import cycle;
 ui.loop re-exports them, and the contract names them from there.
@@ -22,6 +31,7 @@ from __future__ import annotations
 import atexit
 import codecs
 import os
+import re
 import select
 import signal
 import sys
@@ -39,6 +49,23 @@ BLOCK: RGB = (80, 150, 255)
 FOCUS: RGB = (255, 160, 40)
 HOVER_BG: RGB = (50, 55, 80)
 BOX_BORDER: RGB = (170, 170, 170)
+
+ATTR_BOLD = 1
+ATTR_ITALIC = 2
+
+# CSI (ESC [ ... final), OSC (ESC ] ... BEL or ESC \), other two-char ESC sequences, and
+# a lone ESC at the end of the text.
+_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]?")
+
+
+ESCAPE_RE = _ESCAPE_RE                 # public name, for code that parses rather than strips
+
+
+def strip_escapes(text: str) -> str:
+    """Text without ANSI escape sequences."""
+    if "\x1b" not in text:
+        return text
+    return _ESCAPE_RE.sub("", text)
 
 
 # --------------------------------------------------------------------------
@@ -237,7 +264,7 @@ _ESC_TIMEOUT = 0.05     # seconds of silence after which a pending Esc is a real
 _MAX_GAP = 3            # unchanged cells we rewrite rather than move the cursor past
 _EXIT_SIGNALS = ("SIGTERM", "SIGHUP", "SIGINT", "SIGALRM")
 
-_BLANK = (" ", TEXT, BLACK, False)
+_BLANK = (" ", TEXT, BLACK, 0)
 
 
 def _clip_rect(rect, cols: int, rows: int):
@@ -263,7 +290,7 @@ class Terminal:
         self._resized = False
         self._dims: dict[tuple[int, int, int, int], float] = {}
         self._dim_cache: dict[tuple[RGB, float], RGB] = {}
-        self._pen = None            # (fg, bg, bold) the real terminal is using, None = unknown
+        self._pen = None            # (fg, bg, attrs) the real terminal is using, None = unknown
         self.bytes_sent = 0
         self.frames_sent = 0
         if cols is None or rows is None:
@@ -304,6 +331,11 @@ class Terminal:
         self._alloc(cols, rows)
         self._pen = None
 
+    def requeue_resize(self) -> None:
+        """The next read_events() / poll_resize() reports a Resize (with the current size)
+        again. For code that drains pending input and must not swallow a resize."""
+        self._resized = True
+
     def poll_resize(self) -> Resize | None:
         if not self._resized:
             return None
@@ -321,16 +353,20 @@ class Terminal:
         x, y, w, h = _clip_rect(rect, self.cols, self.rows)
         if w <= 0:
             return
-        cell = (ch[:1] or " ", fg, bg, False)
+        cell = (ch[:1] or " ", fg, bg, 0)
         run = [cell] * w
         for yy in range(y, y + h):
             self._buf[yy][x:x + w] = run
 
     def put(self, x: int, y: int, text: str, fg: RGB = TEXT, bg: RGB | None = None,
-            bold: bool = False) -> None:
-        """Write text at (x, y), clipped. bg=None keeps each cell's background."""
+            bold: bool = False, italic: bool = False) -> None:
+        """Write text at (x, y), clipped. bg=None keeps each cell's background.
+        Escape sequences in text are removed first, never drawn."""
         if y < 0 or y >= self.rows or not text:
             return
+        if "\x1b" in text:
+            text = strip_escapes(text)
+        attrs = (ATTR_BOLD if bold else 0) | (ATTR_ITALIC if italic else 0)
         row = self._buf[y]
         cols = self.cols
         for i, ch in enumerate(text):
@@ -341,10 +377,10 @@ class Terminal:
                 break
             if ch < " " or ch == "\x7f":
                 ch = " "
-            row[xx] = (ch, fg, row[xx][2] if bg is None else bg, bold)
+            row[xx] = (ch, fg, row[xx][2] if bg is None else bg, attrs)
 
     def get(self, x: int, y: int):
-        """The (char, fg, bg, bold) tuple at a cell (mainly for tests)."""
+        """The (char, fg, bg, attrs) tuple at a cell (mainly for tests)."""
         return self._buf[y][x]
 
     def set_dim(self, rect, factor: float) -> None:
@@ -360,6 +396,14 @@ class Terminal:
 
     def clear_dims(self) -> None:
         self._dims.clear()
+
+    def dims_snapshot(self) -> dict:
+        """A copy of every set_dim rect and factor (see restore_dims)."""
+        return dict(self._dims)
+
+    def restore_dims(self, dims: dict) -> None:
+        """Put back what dims_snapshot() returned (e.g. after a pause that cleared them)."""
+        self._dims = dict(dims)
 
     def _dim(self, color: RGB, f: float) -> RGB:
         key = (color, f)
@@ -394,22 +438,25 @@ class Terminal:
 
     # ---- output ----------------------------------------------------------
 
-    def _sgr(self, fg: RGB, bg: RGB, bold: bool, space: bool) -> str:
+    def _sgr(self, fg: RGB, bg: RGB, attrs: int, space: bool) -> str:
         pen = self._pen
         codes = []
         if pen is None:
             codes.append("0")
-            pen = (None, None, False)
-        pfg, pbg, pbold = pen
+            pen = (None, None, 0)
+        pfg, pbg, pattrs = pen
+        attrs = int(attrs)
         if space:                       # a space only shows its background
-            fg, bold = pfg if pfg is not None else fg, pbold
-        if bold != pbold:
-            codes.append("1" if bold else "22")
+            fg, attrs = pfg if pfg is not None else fg, pattrs
+        if (attrs ^ pattrs) & ATTR_BOLD:
+            codes.append("1" if attrs & ATTR_BOLD else "22")
+        if (attrs ^ pattrs) & ATTR_ITALIC:
+            codes.append("3" if attrs & ATTR_ITALIC else "23")
         if fg != pfg:
             codes.append("38;2;%d;%d;%d" % fg)
         if bg != pbg:
             codes.append("48;2;%d;%d;%d" % bg)
-        self._pen = (fg, bg, bold)
+        self._pen = (fg, bg, attrs)
         return "\x1b[" + ";".join(codes) + "m" if codes else ""
 
     def render(self) -> bytes:
@@ -448,10 +495,10 @@ class Terminal:
                     d = start - cur[0]
                     parts.append("\x1b[%dC" % d if d > 1 else "\x1b[C")
                 for cx in range(start, end):
-                    ch, fg, bg, bold = row[cx]
+                    ch, fg, bg, attrs = row[cx]
                     if fg == bg:            # invisible (e.g. fully faded): a space is cheaper
                         ch = " "
-                    parts.append(self._sgr(fg, bg, bold, ch == " "))
+                    parts.append(self._sgr(fg, bg, attrs, ch == " "))
                     parts.append(ch)
                 cur = (end, y) if end < cols else None
                 x = end

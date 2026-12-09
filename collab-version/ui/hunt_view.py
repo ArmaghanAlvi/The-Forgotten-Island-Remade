@@ -5,10 +5,14 @@
 
 The ui object is TerminalUI (T4 requirement 6): ui.term, ui.layout, ui.run(view).
 ui.log(text) is used, if present, to put the old intro lines in the story pane.
+ui.scene_pane.scene, if present, picks the ground color (art.scenes.ground_style).
+After hunt() and hunt_result() the box is the open overlay (ui.menus.set_open),
+so it stays on screen until the next menu replaces it or close_menu fades it.
 
 The box (BLACK, BOX_BORDER) is split in two:
   top half     a ground line with "@" standing near the left end; the animal's
-               first letter (uppercase) appears near the right end
+               first letter (uppercase) appears near the right end. The ground
+               is "─" in the scene's ground color, or a blue "~" when fishing.
   bottom half  the instructions, later the result text and a Continue button
 
 Timing:
@@ -38,6 +42,8 @@ from __future__ import annotations
 import time
 from contextlib import contextmanager
 
+from art.scenes import ground_style
+
 from .layout import Rect
 from .loop import Key, Mouse, View
 from .term import BAD, BLACK, BOX_BORDER, DIM, TEXT
@@ -48,10 +54,15 @@ INSTRUCTIONS = {
     "fish": "You slowly draw back your spear. Press Enter, Space or click to throw when it appears.",
 }
 TITLES = {"hunt": "Hunting", "fish": "Fishing"}
-GROUND = {"hunt": "─", "fish": "~"}
+GROUND = {"hunt": "─", "fish": "~"}   # the line's character; its color comes from the scene
 CONTINUE = "Continue"
 
 _last_kind = "hunt"     # hunt_result() has no kind argument; it reuses the last hunt's
+_last_scene = None      # ... and the last hunt's scene (ground color)
+
+
+def _scene_of(ui):
+    return getattr(getattr(ui, "scene_pane", None), "scene", None)
 
 
 def _kind(kind: str) -> str:
@@ -115,11 +126,12 @@ class _Geometry:
         self.text_w = max(10, rect.w - 4)
 
 
-def _draw_scene(term, rect, kind: str, geo: _Geometry) -> None:
+def _draw_scene(term, rect, kind: str, geo: _Geometry, scene: str | None = None) -> None:
     draw_box(term, rect, TITLES[kind])
     x, w = rect.x, rect.w
     term.put(x, geo.mid, "├" + "─" * (w - 2) + "┤", BOX_BORDER)
-    term.put(geo.ground_x0, geo.ground_y, GROUND[kind] * (geo.ground_x1 - geo.ground_x0 + 1), DIM)
+    ch, color = ground_style(scene, water=(kind == "fish"), char=GROUND[kind])
+    term.put(geo.ground_x0, geo.ground_y, ch * (geo.ground_x1 - geo.ground_x0 + 1), color)
     term.put(geo.player_x, geo.figure_y, "@", TEXT, bold=True)
 
 
@@ -142,8 +154,9 @@ class HuntView(View):
     EARLY_STEP = 0.15
 
     def __init__(self, kind: str, animal: str, delay: float, window: tuple[float, float],
-                 clock=time.monotonic) -> None:
+                 clock=time.monotonic, scene: str | None = None) -> None:
         self.kind = _kind(kind)
+        self.scene = scene
         self.animal = animal
         self.letter = (animal[:1] or "?").upper()
         self.delay = max(0.0, float(delay))
@@ -254,11 +267,16 @@ class HuntView(View):
         return None                      # waiting, or early: no letter
 
     def draw(self, term, rect, now: float) -> None:
+        if self.done:                    # drawn as the open overlay after the round: box only
+            geo = _Geometry(rect)
+            _draw_scene(term, rect, self.kind, geo, self.scene)
+            self._draw_instructions(term, rect, geo)
+            return
         self._rect = rect
         if self._first_draw_at is None:
             self._first_draw_at = now
         geo = _Geometry(rect)
-        _draw_scene(term, rect, self.kind, geo)
+        _draw_scene(term, rect, self.kind, geo, self.scene)
 
         if self.phase == "showing" and not self._letter_drawn:
             self._letter_drawn = True
@@ -273,6 +291,9 @@ class HuntView(View):
             if step % 2 == 0:
                 draw_text_centered(term, rect, geo.flash_y, "Too early!", BAD, bold=True)
 
+        self._draw_instructions(term, rect, geo)
+
+    def _draw_instructions(self, term, rect, geo) -> None:
         top, last = geo.bottom
         lines = wrap_text(INSTRUCTIONS[self.kind], geo.text_w)
         rows = last - top + 1
@@ -287,8 +308,9 @@ class HuntView(View):
 class ResultView(View):
     BUTTON_W = 14
 
-    def __init__(self, kind: str, text: str) -> None:
+    def __init__(self, kind: str, text: str, scene: str | None = None) -> None:
         self.kind = _kind(kind)
+        self.scene = scene
         self.text = text
         self.done = False
         self.result = None
@@ -311,7 +333,7 @@ class ResultView(View):
     def draw(self, term, rect, now: float) -> None:
         geo, lines, button = self.layout(rect)
         self.group.buttons[0].rect = button
-        _draw_scene(term, rect, self.kind, geo)
+        _draw_scene(term, rect, self.kind, geo, self.scene)
         top = geo.bottom[0]
         free = button.y - 1 - (top + 1)
         _draw_lines_centered(term, rect, top + 1 + max(0, (free - len(lines)) // 2), lines)
@@ -332,7 +354,8 @@ class ResultView(View):
 def discard_pending(term, limit: int = 256) -> None:
     """Throw away keys and clicks that are already waiting to be read.
 
-    A resize read here is re-armed so the next read reports it again.
+    A resize read here is re-queued (Terminal.requeue_resize) so the next read
+    reports it again.
     """
     read = getattr(term, "read_events", None)
     if read is None:
@@ -343,8 +366,9 @@ def discard_pending(term, limit: int = 256) -> None:
         if not events:
             break
         resized = resized or any(type(ev).__name__ == "Resize" for ev in events)
-    if resized and hasattr(term, "_resized"):
-        term._resized = True
+    requeue = getattr(term, "requeue_resize", None)
+    if resized and requeue is not None:
+        requeue()
 
 
 @contextmanager
@@ -373,17 +397,21 @@ def play(ui, kind: str, animal: str, delay: float, window: tuple[float, float],
     """Run one round and return the finished view (result, reaction time)."""
     from game.mechanics import hunt_intro
 
-    global _last_kind
+    from ui import menus
+
+    global _last_kind, _last_scene
     kind = _kind(kind)
     _last_kind = kind
+    _last_scene = _scene_of(ui)
     log = getattr(ui, "log", None)
     if log is not None:
         for line in hunt_intro(kind, animal)[:2]:   # the third line talks about Enter prompts
             log(line)
-    view = HuntView(kind, animal, delay, window, clock)
+    view = HuntView(kind, animal, delay, window, clock, scene=_last_scene)
     discard_pending(ui.term)
     with _flush_hook(ui.term, lambda: view.frame_flushed(view.clock())):
         ui.run(view)
+    menus.set_open(ui, view)         # the box stays up until hunt_result replaces it
     return view
 
 
@@ -392,5 +420,9 @@ def hunt(ui, kind: str, animal: str, delay: float, window: tuple[float, float]) 
 
 
 def hunt_result(ui, text: str) -> None:
+    from ui import menus
+
     discard_pending(ui.term)
-    ui.run(ResultView(_last_kind, text))
+    view = ResultView(_last_kind, text, _last_scene)
+    ui.run(view)
+    menus.set_open(ui, view)         # close_menu (or the next menu) takes it away

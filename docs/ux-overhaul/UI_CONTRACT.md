@@ -9,8 +9,9 @@ Every ticket builds against this file, so tickets running in parallel fit togeth
 - The game folder is read-only when deployed. Never write files.
 - `server/launch.py` runs `python3 -W ignore::SyntaxWarning main.py` from inside `collab-version/`, with a 1-hour `SIGALRM`.
 - Env vars:
-  - `FI_UI=tui|plain` picks the UI. The default is `plain` until T8 switches it to `tui`.
+  - `FI_UI=tui|plain` picks the UI. The default is `tui` (since T8). Without `FI_UI`, if stdin or stdout is not a terminal (input piped in by a script), the plain UI is used, since the terminal UI needs a real terminal.
   - `FI_SEED=<int>` seeds `random`, so tests are repeatable.
+  - `FI_TEST_FAST=1` (tests only, T8): every wait is 0. In TerminalUI the clock jumps ahead on every read, so waits and animations finish at once, and `hunt()` returns `FI_TEST_HUNT` (default `"hit"`) without a real-time round. In PlainUI no call sleeps.
 
 ## 2. Files (owner ticket in brackets)
 
@@ -63,7 +64,7 @@ class GameUI(ABC):
     def log(self, text: str) -> None: ...              # print at once, no wait (combat messages)
     def banner(self, block: str) -> None: ...          # multi-line ASCII banner, printed at once
     def clear_story(self) -> None: ...
-    def dots(self, count: int = 3, seconds: float = 1.0) -> None: ...  # "." lines; each waits seconds * AUTO_SPEED; keys pressed meanwhile are discarded
+    def dots(self, count: int = 3, seconds: float = 1.0) -> None: ...  # "." lines; each waits `seconds` (the original 1 s, NOT scaled by AUTO_SPEED, in both modes); keys pressed meanwhile are discarded
     def wait_continue(self, label: str = "Continue") -> None: ...  # waits for Enter/Space/click on a small Continue button
 
     # right half
@@ -73,7 +74,7 @@ class GameUI(ABC):
     def menu(self, title: str, options: list[str], disabled: dict[str, str] | None = None,
              message: str | None = None) -> str: ...  # overlay menu that stays open; disabled maps option -> reason (shown on hover)
     def notice(self, text: str, button: str = "OK") -> None: ...  # message in the overlay with one button
-    def close_menu(self, fade: bool = True) -> None: ...  # fade the overlay out so only the art shows
+    def close_menu(self, fade: bool = True) -> None: ...  # fade out whatever overlay box is open (menu, notice, hunt box after hunt_result) so only the art shows
     def rest(self, healed: float) -> None: ...         # right half fades to black, ~2 s, fades back, notice with the heal message
     def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str: ...
         # kind: "hunt" | "fish". Returns "hit" | "early" | "late". The UI does the timing.
@@ -108,7 +109,7 @@ class GameUI(ABC):
 }
 ```
 
-When a value changes, its cell flashes for 0.8 s, then goes back to normal:
+When a value changes, its cell flashes for 1.2 s (0.8 s before T8), then goes back to normal:
 - GOOD (green) when hp, attack, armor or a material count goes up, or when hunger or insanity goes down.
 - BAD (red) when hp, attack, armor or a material count goes down, or when hunger or insanity goes up.
 - Each word cell flashes with its number (health_word follows hp, and so on).
@@ -138,6 +139,11 @@ TEXT=(220,220,220); DIM=(110,110,110); BLACK=(0,0,0); GOOD=(80,220,100); BAD=(23
 BLOCK=(80,150,255); FOCUS=(255,160,40); HOVER_BG=(50,55,80); BOX_BORDER=(170,170,170)
 class Terminal:
     cols: int; rows: int
+    # T8 extras: put(..., italic=False) draws italic text (SGR 3; xterm.js supports it).
+    # put() removes every ANSI escape sequence from text first (ui.term.strip_escapes), so a raw
+    # "[3m" can never show. A cell is (char, fg, bg, attrs), attrs = ATTR_BOLD (1) | ATTR_ITALIC (2).
+    # requeue_resize(): the next read_events()/poll_resize() reports a Resize again (for code that
+    # drains input). dims_snapshot() / restore_dims(d): save and put back the set_dim rects.
     def __enter__(self) / __exit__(...)   # raw mode, alt screen, hidden cursor, mouse on; ALWAYS restored (also on exceptions, SIGTERM, SIGHUP, SIGINT, SIGALRM)
     def clear(self, rect=None, bg=BLACK) -> None
     def put(self, x: int, y: int, text: str, fg: RGB = TEXT, bg: RGB | None = None, bold: bool = False) -> None  # clipped
@@ -164,14 +170,31 @@ class Tween: (start, end, duration, now) -> value(now), done(now)
 
 # ui/widgets.py
 def draw_box(term, rect, title=None, bg=BLACK, border=BOX_BORDER) -> None
+def draw_tooltip(term, rect, text, fg=TEXT, max_lines=1) -> None   # T8: wraps onto the box's last max_lines inner rows
+def fit_lines(text, width, max_lines) -> list[str]; def tooltip_lines(texts, width, max_lines=3) -> int   # T8
 class Button:       label, rect, disabled=False, tooltip=None; draw(term, hovered, pressed); hit(x, y)
+                    # every state paints an opaque background; a Button under 3 rows high is drawn compact
+                    # on one row as "‹ label ›" (T8, used for Run in a short combat box)
 class ButtonGroup:  buttons; keyboard focus (arrows/tab/digits 1-9/Enter) + mouse hover/click; on_event(ev) -> label | None;
-                    hovered_tooltip() -> str | None  (shown in the box's bottom line)
+                    hovered_tooltip() -> str | None  (shown in the box's bottom lines)
+                    # arrows (T8): first the nearest button in the same row (left/right) or column (up/down),
+                    # i.e. whose rows/columns overlap the current one; ties within 1.5 columns go to the
+                    # earlier button. Only if there is none, the nearest button in that direction.
+                    # So Right from Heal goes to Focus, Down from Heal or Focus goes to Run, Up from Run to Heal.
+
+# ui/menus.py (T8 extras): the "open overlay" is the box that stays on screen between calls: the
+# last menu or notice, the hunt box after hunt() / hunt_result(), or the combat box during a fight.
+def set_open(ui, view) -> None; def open_view(ui); def discard_open(ui) -> None
+def draw_open_menu(ui, term, now) -> None   # draws the open overlay; TerminalUI draws it on every
+                                            # frame except while an overlay view runs
 ```
 
 ## 7. Visual rules
 
 - Text is TEXT on BLACK. Overlay boxes are BLACK with a BOX_BORDER border, drawn over the art.
+- An open overlay box stays solid on every frame until `close_menu` fades it, a new overlay replaces it, or `death()` / `ending_mode(True)` drop it (T8). It never goes see-through between two calls.
+- Hover reasons, combat help and other descriptions on a box's bottom line wrap onto up to 3 lines inside the box; "…" only if even 3 lines aren't enough (T8). Menus keep enough bottom rows for their longest reason. The combat box keeps its size: the buttons give up rows, and Run becomes a one-row button when the box is too short (the 46×16 minimum).
+- Story text may contain `\x1B[3m ... \x1B[0m`: those words are drawn in italics. Any other escape code is removed (T8).
 - Buttons: border box; hover = HOVER_BG background; disabled = DIM text, never clickable, with the reason as tooltip.
 - Fades: 6–10 steps of `set_dim` over 0.5–0.8 s.
 - Combat symbols: player `@`, enemy = first letter of its name in uppercase. Normal TEXT; damage = BAD flash for 0.4 s; heal = GOOD flash for 0.4 s; blocking = BLOCK until block_off; focused = FOCUS until focus_off. A flash ends back on the current state color.
@@ -179,6 +202,7 @@ class ButtonGroup:  buttons; keyboard focus (arrows/tab/digits 1-9/Enter) + mous
 - HP bars above each symbol show the numbers. The bar is GOOD when HP > 20% of max, BAD at 20% or less. It animates to the new value.
 - Numbers display without a trailing ".0" (show 2, not 2.0; 0.5 stays 0.5).
 - Hunt: the animal letter is the first letter in uppercase. Hit = letter turns BAD, then fades. Miss = letter blinks 3 times, then vanishes.
+- Ground line in the hunt and combat boxes (T8): colored by the current scene, from that scene's palette. Brown in forest, village, tribe_camp; grey in mysterious_forest, cave; sand in beach, unknown_beach; dark red on the volcano; always a blue "~" when fishing or in the ocean. The mapping lives in one place: `art.scenes.GROUND_KEYS` / `ground_style()` (section 8).
 
 ## 8. Scenes (art/scenes.py)
 
@@ -192,6 +216,13 @@ SCENES: dict[str, Scene]
 ```
 
 Required keys: `beach`, `forest`, `mysterious_forest`, `tribe_camp`, `village`, `cave`, `volcano`, `unknown_beach`, `ocean`. Each scene is at most 72 wide × 22 tall. Draw it centered in `layout.art`, cropped evenly if the area is smaller.
+
+```python
+# T8: the ground line's color in the hunt and combat boxes
+GROUND_KEYS: dict[str, str]      # scene -> palette key (t = brown, m / k = grey, s / S = sand, R = dark red, B = water)
+def ground_style(scene: str | None, water: bool = False, char: str = "─") -> tuple[str, RGB]
+    # (character, color); water=True (fishing) or the ocean scene gives ("~", blue)
+```
 
 ## 9. Game constants (game/state.py / game/mechanics.py)
 
