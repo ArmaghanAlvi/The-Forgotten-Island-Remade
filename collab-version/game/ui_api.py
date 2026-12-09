@@ -46,8 +46,8 @@ class GameUI(ABC):
 
     @abstractmethod
     def dots(self, count: int = 3, seconds: float = 1.0) -> None:
-        """`count` "." lines; each waits seconds * AUTO_SPEED; keys pressed meanwhile are
-        discarded."""
+        """`count` "." lines; each waits `seconds` (the original speed, in both modes, not
+        scaled by AUTO_SPEED); keys pressed meanwhile are discarded."""
 
     @abstractmethod
     def wait_continue(self, label: str = "Continue") -> None:

@@ -3,9 +3,13 @@
 Extras beyond the contract:
   wrap_text(text, width) -> list[str]      word wrap; long words are split
   draw_text_centered(term, rect, y, text, fg=TEXT, bold=False)
-  draw_tooltip(term, rect, text)           text on the last inner row of a box
+  fit_lines(text, width, max_lines)        wrap_text cut to max_lines; the last kept line ends in "…"
+  tooltip_lines(texts, width, max_lines=3) rows needed to show the longest of texts wrapped
+  draw_tooltip(term, rect, text, fg, max_lines=1)
+                                           text wrapped onto the last max_lines inner rows of a box
   draw_too_small(term, layout)             the centered "make the window larger" message
   Button.lines(width) / Button.needed_height(label, width)   label wrapping (1 or 2 lines)
+  A Button less than 3 rows high is drawn compact: one row, "‹ label ›", no border.
   ButtonGroup(buttons, focus=None), .draw(term), .focus, .hover, .reset()
 """
 
@@ -37,6 +41,36 @@ def wrap_text(text: str, width: int) -> list[str]:
     return out
 
 
+def fit_lines(text: str, width: int, max_lines: int) -> list[str]:
+    """wrap_text(text, width), at most max_lines lines; if text didn't fit, the last
+    line is cut and ends in "…"."""
+    lines = wrap_text(text, width) if text else []
+    if max_lines <= 0 or width <= 0:
+        return []
+    if len(lines) <= max_lines:
+        return lines
+    kept = lines[:max_lines]
+    last = " ".join([kept[-1]] + lines[max_lines:])
+    kept[-1] = last if len(last) <= width else last[: max(0, width - 1)] + "…"
+    return kept
+
+
+TOOLTIP_PAD = 2          # columns kept free on each side of a tooltip inside its box
+
+
+def tooltip_width(box_w: int) -> int:
+    return max(1, box_w - 2 * TOOLTIP_PAD)
+
+
+def tooltip_lines(texts, width: int, max_lines: int = 3) -> int:
+    """Rows needed to show the longest of `texts` wrapped to `width` (1..max_lines)."""
+    need = 1
+    for t in texts:
+        if t:
+            need = max(need, len(wrap_text(t, width)))
+    return max(1, min(max_lines, need))
+
+
 def draw_text_centered(term, rect, y: int, text: str, fg=TEXT, bold: bool = False, bg=None) -> None:
     text = text[: max(0, rect.w)]
     x = rect.x + (rect.w - len(text)) // 2
@@ -59,13 +93,18 @@ def draw_box(term, rect, title=None, bg=BLACK, border=BOX_BORDER) -> None:
         term.put(x + 2, y, t, TEXT, bg, bold=True)
 
 
-def draw_tooltip(term, rect, text, fg=TEXT) -> None:
-    """Show text centered on the last inner row of a box (its bottom line)."""
+def draw_tooltip(term, rect, text, fg=TEXT, max_lines: int = 1) -> None:
+    """Show text in the last `max_lines` inner rows of a box (its bottom lines),
+    word-wrapped, each line centered, the block centered in those rows. Text that
+    needs more lines is cut with "…"."""
     if not text or rect is None or rect.h < 3:
         return
-    inner = rect.inset(2, 0)
-    line = text if len(text) <= inner.w else text[: max(0, inner.w - 1)] + "…"
-    draw_text_centered(term, inner, rect.y + rect.h - 2, line, fg)
+    max_lines = max(1, min(max_lines, rect.h - 2))
+    inner = rect.inset(TOOLTIP_PAD, 0)
+    lines = fit_lines(text, inner.w, max_lines)
+    top = rect.y + rect.h - 1 - max_lines + (max_lines - len(lines)) // 2
+    for i, line in enumerate(lines):
+        draw_text_centered(term, inner, top + i, line, fg)
 
 
 def draw_too_small(term, layout) -> None:
@@ -111,6 +150,8 @@ class Button:
         return self.rect.contains(x, y)
 
     def draw(self, term, hovered: bool = False, pressed: bool = False) -> None:
+        # Every state paints an opaque background (BLACK, HOVER_BG or PRESSED_BG), so
+        # nothing underneath ever shows through a button.
         if self.disabled:
             bg, border, fg, bold = BLACK, DIM, DIM, False
         elif pressed:
@@ -119,6 +160,20 @@ class Button:
             bg, border, fg, bold = HOVER_BG, HOVER_BORDER, TEXT, False
         else:
             bg, border, fg, bold = BLACK, BOX_BORDER, TEXT, False
+        if self.rect.h < 3:                 # compact: one row, no border
+            r = self.rect
+            term.fill(r, " ", TEXT, bg)
+            label = self.label
+            if len(label) + 4 <= r.w:
+                text = "‹ " + label + " ›"
+            else:
+                text = label if len(label) <= r.w else label[: max(0, r.w - 1)] + "…"
+            draw_text_centered(term, r, r.y + (r.h - 1) // 2, text, fg, bold, bg)
+            if border is BOX_BORDER and len(text) == len(label) + 4:   # idle: brackets in the border color
+                x = r.x + (r.w - len(text)) // 2
+                term.put(x, r.y + (r.h - 1) // 2, "‹", BOX_BORDER, bg)
+                term.put(x + len(text) - 1, r.y + (r.h - 1) // 2, "›", BOX_BORDER, bg)
+            return
         draw_box(term, self.rect, bg=bg, border=border)
         lines = self.lines()
         inner = self.rect.inset(2, 1)
@@ -132,6 +187,7 @@ class Button:
 # --------------------------------------------------------------------------
 
 _DIRS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+TIE_COLS = 1.5           # arrow targets this close in line count as equally close
 
 
 class ButtonGroup:
@@ -209,6 +265,35 @@ class ButtonGroup:
         dx, dy = _DIRS[name]
         cur = self.buttons[self.focus].rect
         cx, cy = cur.x + cur.w / 2, cur.y + cur.h / 2
+        # First choice: the nearest button in the same row (left/right) or the same
+        # column (up/down), i.e. one whose rows (or columns) overlap the current one.
+        # So Right from the left button of a grid row goes to its neighbour, never to a
+        # centered button in the row below. Among the nearest, the one most in line
+        # wins; two within TIE_COLS of each other count as a tie: the earlier one.
+        lined = []
+        for i in enabled:
+            if i == self.focus:
+                continue
+            r = self.buttons[i].rect
+            if dx:
+                lined_up = r.y < cur.bottom and cur.y < r.bottom
+            else:
+                lined_up = r.x < cur.right and cur.x < r.right
+            if not lined_up:
+                continue
+            ox, oy = r.x + r.w / 2 - cx, r.y + r.h / 2 - cy
+            along = ox * dx + oy * dy
+            if along > 0.5:
+                lined.append((along, abs(oy) if dx else abs(ox), i))
+        if lined:
+            nearest = min(a for a, _, _ in lined)
+            row = [(across, i) for a, across, i in lined if a <= nearest + 0.5]
+            least = min(across for across, _ in row)
+            self.focus = min(i for across, i in row if across <= least + TIE_COLS)
+            self._focus_by_mouse = False
+            return
+        # Otherwise: the nearest button in that direction, by distance along the arrow
+        # plus twice the distance across it.
         best, best_score = None, None
         for i in enabled:
             if i == self.focus:

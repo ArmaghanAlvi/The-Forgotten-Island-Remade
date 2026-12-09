@@ -1,7 +1,9 @@
 """The Forgotten Island (collab version): title screen, then the game.
 
 The title screen looks exactly as in the 2022 version. After it, FI_UI picks the UI
-(plain | tui, default plain) and game.flow.run(ui) plays the game. FI_SEED seeds random.
+(tui | plain, default tui) and game.flow.run(ui) plays the game. FI_SEED seeds random.
+Without FI_UI, piped (non-terminal) input or output gets the plain UI, since the terminal
+UI needs a real terminal. FI_TEST_FAST=1 (tests only) makes every wait 0.
 """
 import os
 import random
@@ -80,8 +82,18 @@ Tip: Pay attention to everything. There are many ways to lose, and only a few to
   return text_display
 
 
+def _interactive():
+  try:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+  except (AttributeError, ValueError):
+    return False
+
+
 def make_ui():
-  choice = os.environ.get("FI_UI", "plain").strip().lower()
+  raw = os.environ.get("FI_UI")
+  choice = (raw or "tui").strip().lower()
+  if raw is None and not _interactive():
+    choice = "plain"           # e.g. input piped in by a script: no terminal to draw on
   if choice == "tui":
     try:
       from ui.tui import TerminalUI

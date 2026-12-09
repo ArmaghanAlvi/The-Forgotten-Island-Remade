@@ -12,13 +12,19 @@ Extras other tickets may use:
   StoryPane.show_continue(label) / hide_continue()   the small Continue button
   StoryPane.continue_group                   its ButtonGroup while shown, else None
   StoryPane.waiting                          True draws a dim marker after the last line
+  parse_styled(text) -> (plain, italic flags or None)
+
+Escape codes in story text: SGR 3 / 23 / 0 (as in the 2022 line
+"You \x1B[3mremember\x1B[0m dying.") turn italics on and off, and the words in
+between are drawn in italics. Every other escape sequence is removed, so no raw
+"[3m" can ever show up.
 """
 
 from __future__ import annotations
 
 from ui.layout import Rect
 from ui.loop import Mouse
-from ui.term import DIM, TEXT
+from ui.term import DIM, ESCAPE_RE, TEXT
 from ui.widgets import Button, ButtonGroup, wrap_text
 
 HISTORY_LIMIT = 3000      # logical lines kept
@@ -27,10 +33,58 @@ WAIT_MARK = " ▸"          # after the last line while a manual-mode line waits
 MORE_BELOW = "▼ newer text below (scroll down)"
 
 
+def parse_styled(text: str):
+    """Split out escape codes. Returns (plain text, per-character italic flags), the
+    flags None when nothing is italic. Only SGR italic on (3), off (23) and reset (0
+    or empty) matter; any other escape sequence is dropped."""
+    if "\x1b" not in text:
+        return text, None
+    out: list[str] = []
+    flags: list[bool] = []
+    italic = False
+    pos = 0
+    for m in ESCAPE_RE.finditer(text):
+        seg = text[pos:m.start()]
+        out.append(seg)
+        flags.extend([italic] * len(seg))
+        pos = m.end()
+        code = m.group()
+        if code.startswith("\x1b[") and code.endswith("m"):
+            params = code[2:-1].split(";") if code[2:-1] else ["0"]
+            for p in params:
+                if p in ("", "0", "23"):
+                    italic = False
+                elif p == "3":
+                    italic = True
+    seg = text[pos:]
+    out.append(seg)
+    flags.extend([italic] * len(seg))
+    plain = "".join(out)
+    return plain, (tuple(flags) if any(flags) else None)
+
+
+def _wrap_styled(text: str, flags, width: int) -> list[tuple[str, tuple | None]]:
+    """wrap_text, keeping each line's italic flags (found by locating the line in text)."""
+    lines = wrap_text(text, width) or [""]
+    if flags is None:
+        return [(line, None) for line in lines]
+    out = []
+    cur = 0
+    for line in lines:
+        i = text.find(line, cur) if line else -1
+        if i < 0:
+            out.append((line, None))
+            continue
+        f = flags[i:i + len(line)]
+        cur = i + len(line)
+        out.append((line, f if any(f) else None))
+    return out
+
+
 class StoryPane:
     def __init__(self, rect: Rect | None = None) -> None:
         self.rect = rect
-        self.entries: list[tuple[str, tuple, bool, bool]] = []   # (text, fg, bold, keep_as_is)
+        self.entries: list[tuple] = []   # (text, fg, bold, keep_as_is, italic flags or None)
         self.scroll = 0                   # rows scrolled up from the bottom
         self.waiting = False
         self.continue_group: ButtonGroup | None = None
@@ -46,7 +100,8 @@ class StoryPane:
             self.scroll = min(self.scroll, self.max_scroll())
 
     def add(self, text: str, fg=TEXT, bold: bool = False) -> None:
-        self._append((str(text), fg, bold, False))
+        plain, flags = parse_styled(str(text))
+        self._append((plain, fg, bold, False, flags))
 
     def add_block(self, block: str, fg=TEXT) -> None:
         lines = str(block).split("\n")
@@ -56,7 +111,8 @@ class StoryPane:
         if lines and not lines[-1].strip():
             lines = lines[:-1]
         for line in lines:
-            self._append((line.rstrip(), fg, False, True))
+            plain, flags = parse_styled(line.rstrip())
+            self._append((plain, fg, False, True, flags))
 
     def _append(self, entry) -> None:
         self.entries.append(entry)
@@ -74,8 +130,8 @@ class StoryPane:
 
     # ---- wrapping -----------------------------------------------------------
 
-    def wrapped(self) -> list[tuple[str, tuple, bool]]:
-        """Every display row: (text, fg, bold). Cached per width."""
+    def wrapped(self) -> list[tuple]:
+        """Every display row: (text, fg, bold, italic flags or None). Cached per width."""
         width = self.rect.w if self.rect else 0
         cache = self._wrap_cache
         if cache and cache[0] == width and cache[1] <= len(self.entries):
@@ -83,12 +139,13 @@ class StoryPane:
             start = cache[1]
         else:
             rows, start = [], 0
-        for text, fg, bold, as_is in self.entries[start:]:
+        for text, fg, bold, as_is, flags in self.entries[start:]:
             if as_is:
-                rows.append((text[:width], fg, bold))
+                f = flags[:width] if flags else None
+                rows.append((text[:width], fg, bold, f if f and any(f) else None))
             else:
-                for line in wrap_text(text, width) or [""]:
-                    rows.append((line, fg, bold))
+                for line, f in _wrap_styled(text, flags, width):
+                    rows.append((line, fg, bold, f))
         self._wrap_cache = (width, len(self.entries), rows)
         return rows
 
@@ -103,7 +160,7 @@ class StoryPane:
             return 0
         return max(0, len(self.wrapped()) - self._text_height())
 
-    def visible_rows(self) -> list[tuple[str, tuple, bool]]:
+    def visible_rows(self) -> list[tuple]:
         rows = self.wrapped()
         h = self._text_height()
         end = len(rows) - min(self.scroll, self.max_scroll())
@@ -152,11 +209,23 @@ class StoryPane:
         if not r or r.w <= 0 or r.h <= 0:
             return
         rows = self.visible_rows()
-        for i, (text, fg, bold) in enumerate(rows):
+        for i, (text, fg, bold, flags) in enumerate(rows):
             term.put(r.x, r.y + i, text, fg, bold=bold)
+            if flags:
+                # redraw each italic run over the plain text
+                j, n = 0, len(text)
+                while j < n:
+                    if not flags[j]:
+                        j += 1
+                        continue
+                    k = j
+                    while k < n and flags[k]:
+                        k += 1
+                    term.put(r.x + j, r.y + i, text[j:k], fg, bold=bold, italic=True)
+                    j = k
         scrolled = self.scroll > 0 and self.max_scroll() > 0
         if self.waiting and rows and not scrolled:
-            last, _, _ = rows[-1]
+            last = rows[-1][0]
             x = r.x + len(last)
             if x + len(WAIT_MARK) <= r.right:
                 term.put(x, r.y + len(rows) - 1, WAIT_MARK, DIM)

@@ -536,3 +536,41 @@ SCENES: dict[str, Scene] = {
     "unknown_beach": _scene(UNKNOWN_BEACH_ROWS, UNKNOWN_BEACH_COLORS, {'b': (44, 92, 98), 'B': (78, 132, 128), 'c': (150, 190, 180), 'S': (140, 118, 84), 'k': (112, 116, 110)}),
     "ocean": _scene(OCEAN_ROWS, OCEAN_COLORS, {'p': (150, 110, 160), 'q': (230, 150, 120)}),
 }
+
+
+# ---------------------------------------------------------------------------------------
+# Ground line in the hunt and combat boxes (T8). The one place that decides its color:
+# a palette key of the scene being shown, so the ground matches the art around the box.
+#   brown: forest, village, tribe_camp     grey: mysterious_forest, cave
+#   sand: beach, unknown_beach             dark red / ash: volcano
+#   water (blue "~"): ocean, and always when fishing
+# ---------------------------------------------------------------------------------------
+GROUND_KEYS = {
+    "forest": "t", "village": "t", "tribe_camp": "t",        # brown
+    "mysterious_forest": "m", "cave": "k",                   # grey
+    "beach": "s", "unknown_beach": "S",                      # sand (unknown_beach's own sand)
+    "volcano": "R",                                          # dark red
+    "ocean": "B",                                            # water
+}
+WATER_SCENES = ("ocean",)
+WATER_KEY = "B"
+WATER_CHAR = "~"
+DEFAULT_GROUND = (120, 100, 70)       # unknown scene: a neutral brown
+
+
+def ground_style(scene: str | None, water: bool = False, char: str = "─") -> tuple[str, tuple[int, int, int]]:
+    """(character, color) for the ground line drawn under the figures.
+
+    water=True (fishing) or a water scene gives a blue "~" line; otherwise `char` in the
+    scene's ground color. Colors come from the scene's own palette when it has the key,
+    else from the shared PALETTE.
+    """
+    if water or scene in WATER_SCENES:
+        sc = SCENES.get("ocean")
+        return WATER_CHAR, (sc.palette.get(WATER_KEY) if sc else None) or PALETTE[WATER_KEY]
+    key = GROUND_KEYS.get(scene or "")
+    if key is None:
+        return char, DEFAULT_GROUND
+    sc = SCENES.get(scene)
+    color = (sc.palette.get(key) if sc else None) or PALETTE.get(key) or DEFAULT_GROUND
+    return char, color

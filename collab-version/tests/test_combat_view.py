@@ -293,17 +293,39 @@ class TestFlow(unittest.TestCase):
         self.ui.inputs = [(0.1, Mouse("move", rx, ry)), (0.5, Key("2"))]
         self.assertEqual(cv.choose(self.ui, False), "block")
         # last frame was drawn while hovering Run
-        lay = cv.compute_layout(self.ui.layout.overlay)
-        self.assertIn("You can't run from this fight", self.ui.row(lay.tooltip_y))
+        self.assertIn("You can't run from this fight", self.tip_text())
 
     def test_hover_shows_combat_help(self):
         cv.draw_combat(self.ui.term, self.ui.layout.overlay, self.ui.now, cv._state)
         hx, hy = center(self.button("heal").rect)
         self.ui.inputs = [(0.1, Mouse("move", hx, hy)), (0.5, Key("1"))]
         cv.choose(self.ui, True)
-        lay = cv.compute_layout(self.ui.layout.overlay)
-        line = self.ui.row(lay.tooltip_y).strip(" │")
-        self.assertTrue(COMBAT_HELP["heal"].startswith(line.rstrip("…")), line)
+        # the whole help text shows, wrapped onto the box's bottom rows (no "…")
+        self.assertEqual(self.tip_text(), COMBAT_HELP["heal"])
+
+    def test_long_help_wraps_inside_the_box(self):
+        for cols, rows in ((120, 34), (160, 45)):
+            self.ui = FakeUI(cols, rows)
+            cv.begin(self.ui, "wolf", 7, 7, 20, 20)
+            cv.draw_combat(self.ui.term, self.ui.layout.overlay, self.ui.now, cv._state)
+            ax, ay = center(self.button("attack").rect)
+            self.ui.inputs = [(0.1, Mouse("move", ax, ay)), (0.5, Key("2"))]
+            cv.choose(self.ui, True)
+            self.assertEqual(self.tip_text(), COMBAT_HELP["attack"], (cols, rows))
+            box = self.ui.layout.overlay
+            lay = cv.layout_for(box)
+            self.assertEqual(lay.box, box)                      # the box keeps its size
+            self.assertGreaterEqual(lay.tooltip_lines, 2)
+            for name, r in lay.buttons.items():                 # buttons stay above the help rows
+                self.assertLessEqual(r.bottom, lay.tooltip_y, (cols, rows, name))
+
+    def tip_text(self):
+        """The help rows at the bottom of the box, joined into one string."""
+        lay = cv.layout_for(self.ui.layout.overlay)
+        box = self.ui.layout.overlay
+        parts = [self.ui.row(y)[box.x + 1: box.right - 1].strip()
+                 for y in range(lay.tooltip_y, lay.tooltip_y + lay.tooltip_lines)]
+        return " ".join(p for p in parts if p)
 
     def test_mouse_click_chooses(self):
         cv.draw_combat(self.ui.term, self.ui.layout.overlay, self.ui.now, cv._state)

@@ -24,13 +24,28 @@ What those modules get, as `ui`:
   ui.layers(extra=None) -> the background layer list, for loop.run_view/wait/fade.
   ui.overlay_rect() -> where run() puts the view (None while the window is too small).
   ui.extra_layers  a list of layer(term, now) callables drawn over the art on every
-                   frame, in every wait (e.g. a menu box that stays open between calls).
+                   frame, in every wait.
   ui.clock()       the clock all of this uses; it doesn't advance while the game is
                    paused because the window is too small.
+
+The open overlay (T8): whatever ui.menus says is open (the last menu or notice, the
+hunt box after hunt_result, the combat box during a fight) is drawn as a background
+layer on every frame, so it stays solid between calls (e.g. a ui.log() between two
+menus) until close_menu fades it, a new overlay view replaces it, or death() /
+ending_mode(True) drop it. It is not drawn while an overlay view runs (that view
+draws the box itself); views with keeps_overlay = True (the story pane's own waits)
+leave it drawn.
+
+Dims (T8): while a view that fades with set_dim runs (uses_dim = True) or ui.fade()
+runs, a resize never clears the dims; the fade itself moves its dim to the new rect.
+
+FI_TEST_FAST=1 (tests only): the clock jumps ahead on every read, so every wait and
+animation finishes at once, and hunt() returns FI_TEST_HUNT (default "hit") at once.
 """
 
 from __future__ import annotations
 
+import os
 import time
 
 from game.state import AUTO_SPEED
@@ -48,12 +63,32 @@ DEATH_HOLD = 0.6
 FADE_STEPS = 8
 
 
+def fast_mode() -> bool:
+    """FI_TEST_FAST is set (tests only)."""
+    return os.environ.get("FI_TEST_FAST", "") not in ("", "0")
+
+
+class _FastClock:
+    """FI_TEST_FAST: time moves on by STEP at every read, so waits end at once."""
+
+    STEP = 0.25
+
+    def __init__(self, base=time.monotonic) -> None:
+        self.t = base()
+
+    def __call__(self) -> float:
+        self.t += self.STEP
+        return self.t
+
+
 # --------------------------------------------------------------------------
 # Small views used for the story pane's own waits
 # --------------------------------------------------------------------------
 
 class _TimerView(View):
     """Done after `seconds`. Keys and clicks are ignored (the inventory still works)."""
+
+    keeps_overlay = True
 
     def __init__(self, seconds: float) -> None:
         self.seconds = max(0.0, seconds)
@@ -69,6 +104,8 @@ class _TimerView(View):
 class _ManualView(View):
     """Manual mode: done on Enter, Space or a click on the story pane."""
 
+    keeps_overlay = True
+
     def __init__(self, story_pane: StoryPane) -> None:
         self.story_pane = story_pane
 
@@ -81,6 +118,8 @@ class _ManualView(View):
 
 class _ContinueView(View):
     """The small Continue button under the last story line."""
+
+    keeps_overlay = True
 
     def __init__(self, story_pane: StoryPane, label: str) -> None:
         self.group = story_pane.show_continue(label)
@@ -140,6 +179,9 @@ class TerminalUI(GameUI):
         self.term = term
         self._owns_term = term is None
         self._entered = False
+        self._fast = fast_mode()
+        if self._fast and clock is time.monotonic:
+            clock = _FastClock(clock)
         self._base_clock = clock
         self._paused_total = 0.0
         self.state = None
@@ -150,6 +192,8 @@ class TerminalUI(GameUI):
         self._ending = False
         self._dark = False              # right half left black by death()
         self._inventory_enabled = True
+        self._overlay_view_depth = 0    # > 0 while a view that draws its own box runs
+        self._fade_active = 0           # > 0 while a set_dim fade runs
 
     # ---- lifecycle ------------------------------------------------------------
 
@@ -184,7 +228,8 @@ class TerminalUI(GameUI):
         self.story_pane.set_rect(lay.story)
         if self.scene_pane is not None:
             self.scene_pane.set_rects(lay.art, lay.status, lay.overlay)
-        t.clear_dims()
+        if not self._fade_active:       # a running fade moves its own dim to the new rect
+            t.clear_dims()
         if self._dark and lay.right is not None:
             t.set_dim(lay.right, 0.0)
         t.full_redraw()
@@ -213,12 +258,21 @@ class TerminalUI(GameUI):
         lay = self.layout
         self.story_pane.draw(term, now)
         if self._ending:
+            self._layer_open_overlay(term, now)
             return
         for y in range(lay.divider.y, lay.divider.bottom):
             term.put(lay.divider.x, y, "│", DIM)
         self.scene_pane.draw(term, now, panel=False)
+        self._layer_open_overlay(term, now)
         for layer in self.extra_layers:
             layer(term, now)
+
+    def _layer_open_overlay(self, term, now: float) -> None:
+        """The open box (menu, hunt box, combat box) between calls."""
+        if self._overlay_view_depth:
+            return
+        from ui import menus
+        menus.draw_open_menu(self, term, now)
 
     def _layer_top(self, term, now: float) -> None:
         if not self._ending and not self.layout.too_small:
@@ -241,12 +295,15 @@ class TerminalUI(GameUI):
         The time spent here doesn't count on ui.clock()."""
         t = self.term
         t0 = self._base_clock()
+        saved = t.dims_snapshot()        # a running fade's dims come back afterwards
         while self.layout.too_small:
-            t.clear_dims()
+            t.clear_dims()               # the message itself is never dimmed
             draw_too_small(t, self.layout)
             t.flush()
             t.read_events(0.25)          # keys and clicks are thrown away; resizes apply
             self._sync_size()
+        if self._fade_active:
+            t.restore_dims(saved)
         self.relayout()                  # also puts back the death() darkness
         self._paused_total += self._base_clock() - t0
 
@@ -256,8 +313,16 @@ class TerminalUI(GameUI):
     # ---- helpers for the overlay modules -----------------------------------
 
     def run(self, view: View, discard_input: bool = False):
-        return loop.run_view(self.term, _Frame(self, view), self.overlay_rect, self.layers(),
-                             discard_input=discard_input, clock=self.clock)
+        covers = not getattr(view, "keeps_overlay", False)
+        dims = bool(getattr(view, "uses_dim", False))
+        self._overlay_view_depth += covers
+        self._fade_active += dims
+        try:
+            return loop.run_view(self.term, _Frame(self, view), self.overlay_rect, self.layers(),
+                                 discard_input=discard_input, clock=self.clock)
+        finally:
+            self._overlay_view_depth -= covers
+            self._fade_active -= dims
 
     def wait(self, seconds: float, layers=None, discard_input: bool = True) -> None:
         loop.wait(self.term, seconds, self.layers(layers), discard_input=discard_input,
@@ -265,18 +330,47 @@ class TerminalUI(GameUI):
 
     def fade(self, rect, start: float, end: float, duration: float = 0.6,
              steps: int = FADE_STEPS, layers=None) -> None:
-        loop.fade(self.term, rect, start, end, self.layers(layers), duration=duration,
-                  steps=steps, clock=self.clock)
+        """A stepped set_dim fade over the panes; leaves the final factor. rect may be
+        a zero-argument callable, so the fade follows a resize."""
+        rect_fn = rect if callable(rect) else (lambda: rect)
+        steps = max(1, steps)
+        t0 = self.clock()
+        last = []
+
+        def layer(term, now):
+            r = rect_fn()
+            if last and last[0] != r and last[0] is not None:
+                term.set_dim(last[0], 1.0)
+            last[:] = [r]
+            k = steps if duration <= 0 else min(steps, int((now - t0) / duration * steps))
+            if r is not None:
+                term.set_dim(r, start + (end - start) * k / steps)
+
+        self._fade_active += 1
+        try:
+            r = rect_fn()
+            if r is not None:
+                self.term.set_dim(r, start)
+            self.wait(duration, list(layers or []) + [layer])
+            r = rect_fn()
+            if r is not None:
+                self.term.set_dim(r, end)
+            self.term.flush()
+        finally:
+            self._fade_active -= 1
+
+    def _right(self):
+        return self.layout.right if self.layout is not None else None
 
     def _ensure_visible(self) -> None:
         """If death() left the right half black, fade it back in."""
         if not self._dark:
             return
-        right = self.layout.right
         self._dark = False
-        if right is not None:
-            self.fade(right, 0.0, 1.0, duration=DEATH_FADE)
-            self.term.set_dim(right, 1.0)
+        if self._right() is not None:
+            self.fade(self._right, 0.0, 1.0, duration=DEATH_FADE)
+            if self._right() is not None:
+                self.term.set_dim(self._right(), 1.0)
         self._render()
 
     # ---- story pane -----------------------------------------------------------
@@ -310,9 +404,11 @@ class TerminalUI(GameUI):
         self._render()
 
     def dots(self, count: int = 3, seconds: float = 1.0) -> None:
+        """The original speed (1 s each by default) in both modes; every key and
+        click meanwhile is thrown away."""
         for _ in range(count):
             self.story_pane.add(".")
-            self.wait(seconds * AUTO_SPEED, discard_input=True)
+            self.wait(seconds, discard_input=True)       # never scaled by AUTO_SPEED
 
     def wait_continue(self, label: str = "Continue") -> None:
         self._ensure_visible()
@@ -361,6 +457,10 @@ class TerminalUI(GameUI):
         from ui import hunt_view
         self._ensure_visible()
         self.scene_pane.close_inventory()
+        if self._fast:                       # FI_TEST_FAST: no real-time round
+            hunt_view._last_kind = hunt_view._kind(kind)
+            hunt_view._last_scene = self.scene_pane.scene
+            return os.environ.get("FI_TEST_HUNT", "hit")
         self._inventory_enabled = False      # the timing must not be interrupted
         try:
             return hunt_view.hunt(self, kind, animal, delay, window)
@@ -400,20 +500,25 @@ class TerminalUI(GameUI):
             self._render()
 
     def death(self) -> None:
+        from ui import menus
         self.scene_pane.close_inventory()
-        right = self.layout.right
-        if right is None:                     # ending mode: nothing to fade
+        if self._right() is None:             # ending mode: nothing to fade
+            menus.discard_open(self)
             return
         if not self._dark:
-            self.fade(right, 1.0, 0.0, duration=DEATH_FADE)
+            # whatever box is open (e.g. the combat box after a loss) fades with the art
+            self.fade(self._right, 1.0, 0.0, duration=DEATH_FADE)
             self._dark = True
+        menus.discard_open(self)
         self.wait(DEATH_HOLD)
         # stays black: the next set_scene() (or any overlay) fades it back in
 
     def ending_mode(self, on: bool) -> None:
+        from ui import menus
         on = bool(on)
         if on:
             self.scene_pane.close_inventory()
+            menus.discard_open(self)
             self._dark = False
         self._ending = on
         self.relayout()

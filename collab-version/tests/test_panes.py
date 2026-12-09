@@ -148,14 +148,14 @@ class TestScenePane(unittest.TestCase):
     def tearDown(self):
         close_term(self.term)
 
-    def test_flash_lasts_0_8_seconds(self):
+    def test_flash_lasts_1_2_seconds(self):
         self.pane.update(0.0)
         self.state.hp = 10
         self.pane.update(1.0)
         self.assertEqual(self.pane.flash("hp", 1.0), "bad")
         self.assertEqual(self.pane.flash("hp", 1.0 + FLASH_SECONDS - 0.01), "bad")
         self.assertIsNone(self.pane.flash("hp", 1.0 + FLASH_SECONDS))
-        self.assertEqual(FLASH_SECONDS, 0.8)
+        self.assertEqual(FLASH_SECONDS, 1.2)
 
     def test_freeze_then_unfreeze_diffs_against_before_the_freeze(self):
         self.pane.update(0.0)
@@ -213,7 +213,7 @@ class TestScenePane(unittest.TestCase):
                 if i >= 0:
                     colors[word] = self.term.get(st.x + i, y)[1]
         self.assertEqual(colors, {"Dying": BAD, "Full": GOOD})
-        self.pane.draw(self.term, 2.0)                   # after 0.8 s: back to normal
+        self.pane.draw(self.term, 1.0 + FLASH_SECONDS)   # after 1.2 s: back to normal
         for y in range(st.y, st.bottom):
             line = row_text(self.term, y, st.x, st.right)
             i = line.find("Dying")
