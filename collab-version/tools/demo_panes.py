@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """T4 demo: python3.12 tools/demo_panes.py (from inside collab-version/).
 
-A fake ~60-second sequence that uses only TerminalUI's own parts (no menus,
+A fake ~90-second sequence that uses only TerminalUI's own parts (no menus,
 hunt or combat views):
   story lines in auto mode, then manual mode (press Enter/Space or click the story)
   every scene, stat changes with green and red flashes, the inventory panel,
-  a freeze/unfreeze, a death fade, and ending mode on and off.
+  a freeze/unfreeze, a death fade, the hour-24 day_reset (with a date, then
+  without), and ending mode on and off (with a centered banner).
+
+Pass --reset to jump straight to the two day_reset runs.
 
 The Inventory button (or "i") and the mouse wheel on the story work during the
 pauses. Ctrl-C quits and leaves the terminal clean.
@@ -30,6 +33,38 @@ TITLE = """
 """
 
 
+ENDING_BANNER = r"""
+  _____ _            _____           _
+ |_   _| |__   ___  | ____|_ __   __| |
+   | | | '_ \ / _ \ |  _| | '_ \ / _` |
+   | | | | | |  __/ | |___| | | | (_| |
+   |_| |_| |_|\___| |_____|_| |_|\__,_|
+"""
+
+DEMO_STATS = {"attack": 2, "block": 2, "heal": 2, "focus": 2, "armor": 2,
+              "gear": [{"slot": "Weapon", "name": "Wooden Spear", "effect": "2 attack"},
+                       {"slot": "Armor", "name": "Turtle Shell Armor", "effect": "2 armor"}]}
+
+
+def day_reset_demo(ui, state):
+    """The hour-24 restart, as the game calls it: first with a date, then without."""
+    ui.log("Hour 24: day_reset(\"12:00 AM\", \"6:00 AM\", \"3/14/22\").")
+    pause(ui, 1.0)
+    ui.day_reset("12:00 AM", "6:00 AM", "3/14/22")
+    state.new_day()
+    ui.set_scene("beach")
+    ui.log("  ...back on the beach (the beach scene fades in, as after a death).")
+    pause(ui, 1.5)
+    ui.log("Again, without a date (the first loop of a playthrough): "
+           "day_reset(\"12:00 AM\", \"6:00 AM\", None).")
+    pause(ui, 1.0)
+    ui.day_reset("12:00 AM", "6:00 AM", None)
+    state.new_day()
+    ui.set_scene("beach")
+    ui.log("  ...back on the beach.")
+    pause(ui, 1.5)
+
+
 def pause(ui, seconds):
     """Like ui.wait, but the inventory button and the story wheel keep working."""
     ui.run(_TimerView(seconds))
@@ -41,9 +76,12 @@ def main():
     ui.start(state)
     try:
         ui.set_scene("beach")
+        if "--reset" in sys.argv[1:]:
+            day_reset_demo(ui, state)
+            ui.wait_continue("Quit")
+            return
         ui.banner(TITLE)
         ui.log("T4 demo: story pane, scene pane, status box.")
-        ui.log("")
 
         # ---- story lines, auto mode ---------------------------------------
         ui.story("Auto mode: each line waits its delay × AUTO_SPEED, then the next one comes.", 2)
@@ -55,15 +93,13 @@ def main():
 
         # ---- manual mode -------------------------------------------------
         state.text_mode = "manual"
-        ui.log("")
         ui.story("Manual mode: press Enter or Space, or click anywhere on this pane.", 0)
-        ui.story("There is no (ENTER) text and no blank line after each line.", 0)
+        ui.story("There is no (ENTER) text; one empty row follows each line.", 0)
         ui.story("One more, then a small Continue button.", 0)
         ui.wait_continue()
         state.text_mode = "auto"
 
         # ---- all nine scenes ---------------------------------------------
-        ui.log("")
         ui.log("Every scene, centered in the art area:")
         for key in SCENE_ORDER:
             assert key in SCENES
@@ -75,8 +111,7 @@ def main():
 
         # ---- flashes -----------------------------------------------------
         ui.set_scene("forest")
-        ui.log("")
-        ui.log("Stat changes flash for 0.8 s: green is good, red is bad.")
+        ui.log("Stat changes flash for 1.2 s: green is good, red is bad.")
         pause(ui, 1.2)
         ui.log("  You trip on a root: HP down (red).")
         state.hp -= 6
@@ -98,7 +133,6 @@ def main():
         pause(ui, 1.6)
 
         # ---- inventory panel ---------------------------------------------
-        ui.log("")
         ui.log("The Inventory button (or i) opens a panel over the art.")
         ui.scene_pane.toggle_inventory()
         pause(ui, 1.5)
@@ -111,9 +145,8 @@ def main():
         pause(ui, 1.2)
 
         # ---- freeze / unfreeze -------------------------------------------
-        ui.log("")
-        ui.log("Freeze: during a fight the status box is an empty black box.")
-        ui.scene_pane.freeze()
+        ui.log("Freeze: during a fight the status box shows the Combat stats panel.")
+        ui.scene_pane.freeze(stats=lambda: dict(DEMO_STATS, focused=False))
         pause(ui, 1.0)
         ui.log("  (the fight changes HP, armor and insanity while it is frozen)")
         state.hp -= 5
@@ -125,7 +158,6 @@ def main():
         pause(ui, 2.0)
 
         # ---- death fade ----------------------------------------------------
-        ui.log("")
         ui.log("Death: the right half fades to black and back; the story stays.")
         pause(ui, 0.8)
         ui.death()
@@ -135,18 +167,23 @@ def main():
         ui.log("  ...back on the beach, day 2.")
         pause(ui, 1.5)
 
+        day_reset_demo(ui, state)
+
         # ---- ending mode ---------------------------------------------------
-        ui.log("")
         ui.log("Ending mode: the right half goes away and the story pane takes the full width.")
         pause(ui, 1.0)
         ui.ending_mode(True)
-        ui.story("This line is in ending mode, so it can run across the whole screen before "
-                 "it wraps, the way the endings print their long passages.", 3)
+        ui.story("This line is in ending mode: centered, and it can run across most of the "
+                 "screen before it wraps (at 100 columns at most), the way the endings print "
+                 "their long passages.", 3)
+        ui.dots(3, 0.5)
+        ui.banner(ENDING_BANNER)
+        ui.banner("\n" * 8)
+        ui.story("The banner above is centered as one block; the dots are centered too.", 3)
         ui.ending_mode(False)
         ui.log("Ending mode off: the split screen is back.")
         pause(ui, 1.0)
 
-        ui.log("")
         ui.log("That's the demo.")
         ui.wait_continue("Quit")
     finally:

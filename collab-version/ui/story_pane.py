@@ -7,8 +7,12 @@ any new line scrolls back to the bottom.
 The pane only draws and keeps state. TerminalUI (ui/tui.py) decides when to wait.
 
 Extras other tickets may use:
-  StoryPane.add(text, fg=TEXT, bold=False)   one story line (wrapped)
-  StoryPane.add_block(block, fg=TEXT)        lines kept as they are (banners)
+  StoryPane.add(text, fg=TEXT, bold=False, gap=False)   one story line (wrapped);
+                                             gap=True adds one empty row after it (T10)
+  StoryPane.add_gap()                        one empty row
+  StoryPane.add_block(block, fg=TEXT)        banner lines drawn exactly as written
+  StoryPane.set_centered(on)                 ending mode: center everything (T10)
+  StoryPane.wrapped() / visible_rows()       Row(text, fg, bold, flags, x) tuples
   StoryPane.show_continue(label) / hide_continue()   the small Continue button
   StoryPane.continue_group                   its ButtonGroup while shown, else None
   StoryPane.waiting                          True draws a dim marker after the last line
@@ -22,6 +26,8 @@ between are drawn in italics. Every other escape sequence is removed, so no raw
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from ui.layout import Rect
 from ui.loop import Mouse
 from ui.term import DIM, ESCAPE_RE, TEXT
@@ -31,6 +37,7 @@ HISTORY_LIMIT = 3000      # logical lines kept
 WHEEL_STEP = 3            # rows per wheel tick
 WAIT_MARK = " ▸"          # after the last line while a manual-mode line waits
 MORE_BELOW = "▼ newer text below (scroll down)"
+CENTER_MAX_WIDTH = 100   # ending mode: text lines wrap at min(100, width - 4)
 
 
 def parse_styled(text: str):
@@ -81,15 +88,27 @@ def _wrap_styled(text: str, flags, width: int) -> list[tuple[str, tuple | None]]
     return out
 
 
+class Row(NamedTuple):
+    """One display row of the story pane."""
+    text: str
+    fg: tuple
+    bold: bool
+    flags: tuple | None          # italic flags per character, or None
+    x: int = 0                   # columns from the pane's left edge (centered mode)
+
+
 class StoryPane:
     def __init__(self, rect: Rect | None = None) -> None:
         self.rect = rect
-        self.entries: list[tuple] = []   # (text, fg, bold, keep_as_is, italic flags or None)
+        # (kind, text, fg, bold, italic flags or None, block width)
+        # kind: "text" (wrapped), "block" (a banner line, kept as is) or "gap" (one empty row)
+        self.entries: list[tuple] = []
         self.scroll = 0                   # rows scrolled up from the bottom
         self.waiting = False
+        self.centered = False             # ending mode: everything centered (T10)
         self.continue_group: ButtonGroup | None = None
         self._continue_label: str | None = None
-        self._wrap_cache: tuple[int, int, list] | None = None   # (width, n_entries, rows)
+        self._wrap_cache: tuple | None = None   # (width, centered, n_entries, rows)
 
     # ---- content ------------------------------------------------------------
 
@@ -99,20 +118,45 @@ class StoryPane:
             self._wrap_cache = None
             self.scroll = min(self.scroll, self.max_scroll())
 
-    def add(self, text: str, fg=TEXT, bold: bool = False) -> None:
+    def set_centered(self, on: bool) -> None:
+        """Ending mode (T10): text lines wrap at min(100, width - 4) and are centered one
+        by one; each banner is centered as a block (one offset for all its lines)."""
+        on = bool(on)
+        if on != self.centered:
+            self.centered = on
+            self._wrap_cache = None
+            self.scroll = min(self.scroll, self.max_scroll())
+
+    def add(self, text: str, fg=TEXT, bold: bool = False, gap: bool = False) -> None:
+        """One story line, word-wrapped. gap=True adds one empty row after it (T10:
+        TerminalUI does that for story, timed_line and log)."""
         plain, flags = parse_styled(str(text))
-        self._append((plain, fg, bold, False, flags))
+        self._append(("text", plain, fg, bold, flags, 0))
+        if gap:
+            self.add_gap()
+
+    def add_gap(self) -> None:
+        """One empty row (the gap after a story line, or after a group of dots)."""
+        self._append(("gap", "", TEXT, False, None, 0))
 
     def add_block(self, block: str, fg=TEXT) -> None:
-        lines = str(block).split("\n")
-        # drop the empty first/last line a triple-quoted banner usually has
-        if lines and not lines[0].strip():
-            lines = lines[1:]
-        if lines and not lines[-1].strip():
-            lines = lines[:-1]
-        for line in lines:
-            plain, flags = parse_styled(line.rstrip())
-            self._append((plain, fg, False, True, flags))
+        """A banner, drawn exactly as written: never wrapped, no spaces trimmed, no
+        backslashes touched (only cropped at the pane's edge). The empty first and last
+        line a triple-quoted banner usually has are dropped. A block of nothing but line
+        breaks ("\\n" * 8, the ending gap) gives that many empty rows."""
+        block = str(block)
+        lines = block.split("\n")
+        if all(not line.strip() for line in lines):
+            lines = [""] * (len(lines) - 1)
+        else:
+            if not lines[0].strip():
+                lines = lines[1:]
+            if not lines[-1].strip():
+                lines = lines[:-1]
+        parsed = [parse_styled(line) for line in lines]
+        width = max((len(plain.rstrip()) for plain, _ in parsed), default=0)
+        for plain, flags in parsed:
+            self._append(("block", plain, fg, False, flags, width))
 
     def _append(self, entry) -> None:
         self.entries.append(entry)
@@ -130,24 +174,42 @@ class StoryPane:
 
     # ---- wrapping -----------------------------------------------------------
 
-    def wrapped(self) -> list[tuple]:
-        """Every display row: (text, fg, bold, italic flags or None). Cached per width."""
+    def text_width(self) -> int:
+        """Width text lines wrap at: the pane's width, or min(100, width - 4) centered."""
+        width = self.rect.w if self.rect else 0
+        if self.centered:
+            return max(1, min(CENTER_MAX_WIDTH, width - 4))
+        return width
+
+    def wrapped(self) -> list[Row]:
+        """Every display row (Row: text, fg, bold, italic flags, x offset). Cached per
+        width and mode; gaps are empty rows, so scrolling counts them like any other."""
         width = self.rect.w if self.rect else 0
         cache = self._wrap_cache
-        if cache and cache[0] == width and cache[1] <= len(self.entries):
-            rows = cache[2]
-            start = cache[1]
+        if cache and cache[0] == width and cache[1] == self.centered and cache[2] <= len(self.entries):
+            rows = cache[3]
+            start = cache[2]
         else:
             rows, start = [], 0
-        for text, fg, bold, as_is, flags in self.entries[start:]:
-            if as_is:
-                f = flags[:width] if flags else None
-                rows.append((text[:width], fg, bold, f if f and any(f) else None))
+        center = self.centered
+        tw = self.text_width()
+        for kind, text, fg, bold, flags, block_w in self.entries[start:]:
+            if kind == "gap":
+                rows.append(Row("", fg, False, None, 0))
+            elif kind == "block":
+                x = max(0, (width - block_w) // 2) if center else 0
+                room = max(0, width - x)
+                f = flags[:room] if flags else None
+                rows.append(Row(text[:room], fg, bold, f if f and any(f) else None, x))
             else:
-                for line, f in _wrap_styled(text, flags, width):
-                    rows.append((line, fg, bold, f))
-        self._wrap_cache = (width, len(self.entries), rows)
+                for line, f in _wrap_styled(text, flags, tw):
+                    x = max(0, (width - len(line)) // 2) if center else 0
+                    rows.append(Row(line, fg, bold, f, x))
+        self._wrap_cache = (width, self.centered, len(self.entries), rows)
         return rows
+
+    def ends_with_gap(self) -> bool:
+        return bool(self.entries) and self.entries[-1][0] == "gap"
 
     def _text_height(self) -> int:
         """Rows available for text (the Continue button takes 3 rows under the text)."""
@@ -160,7 +222,7 @@ class StoryPane:
             return 0
         return max(0, len(self.wrapped()) - self._text_height())
 
-    def visible_rows(self) -> list[tuple]:
+    def visible_rows(self) -> list[Row]:
         rows = self.wrapped()
         h = self._text_height()
         end = len(rows) - min(self.scroll, self.max_scroll())
@@ -183,7 +245,8 @@ class StoryPane:
         label = self._continue_label or "Continue"
         n = min(len(self.visible_rows()), self._text_height())
         w = min(max(12, len(label) + 6), max(1, r.w))
-        return Rect(r.x, r.y + n, w, 3)
+        x = r.x + (r.w - w) // 2 if self.centered else r.x
+        return Rect(x, r.y + n, w, 3)
 
     # ---- events -------------------------------------------------------------
 
@@ -209,8 +272,9 @@ class StoryPane:
         if not r or r.w <= 0 or r.h <= 0:
             return
         rows = self.visible_rows()
-        for i, (text, fg, bold, flags) in enumerate(rows):
-            term.put(r.x, r.y + i, text, fg, bold=bold)
+        for i, (text, fg, bold, flags, dx) in enumerate(rows):
+            x0 = r.x + dx
+            term.put(x0, r.y + i, text, fg, bold=bold)
             if flags:
                 # redraw each italic run over the plain text
                 j, n = 0, len(text)
@@ -221,14 +285,18 @@ class StoryPane:
                     k = j
                     while k < n and flags[k]:
                         k += 1
-                    term.put(r.x + j, r.y + i, text[j:k], fg, bold=bold, italic=True)
+                    term.put(x0 + j, r.y + i, text[j:k], fg, bold=bold, italic=True)
                     j = k
         scrolled = self.scroll > 0 and self.max_scroll() > 0
         if self.waiting and rows and not scrolled:
-            last = rows[-1][0]
-            x = r.x + len(last)
+            # right after the last text line (above the gap row, if there is one)
+            i = len(rows) - 1
+            if self.ends_with_gap() and i > 0:
+                i -= 1
+            text, _fg, _bold, _flags, dx = rows[i]
+            x = r.x + dx + len(text)
             if x + len(WAIT_MARK) <= r.right:
-                term.put(x, r.y + len(rows) - 1, WAIT_MARK, DIM)
+                term.put(x, r.y + i, WAIT_MARK, DIM)
         if self.continue_group is not None:
             btn = self.continue_group.buttons[0]
             btn.rect = self._continue_rect()

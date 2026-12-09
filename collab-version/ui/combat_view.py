@@ -4,9 +4,18 @@ Top part of the box: the arena. A ground line with "@" on the left and the
 enemy's first letter (uppercase) on the right, each with an HP bar above it.
 Bottom part: Attack / Block / Heal / Focus as a 2x2 grid and a smaller Run
 button centered below. The box's bottom lines show the hovered button's help
-text (game.mechanics.COMBAT_HELP), wrapped onto up to 3 rows; the rows are kept
-for the longest help text, so the buttons don't move while hovering. When the
-box is too short for that (the 46x16 minimum), Run becomes a one-row button.
+text, wrapped onto up to 3 rows; the rows are kept for the longest help text, so
+the buttons don't move while hovering. When the box is too short for that (the
+46x16 minimum), Run becomes a one-row button.
+
+Help text and stats (T10): the help text is
+game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), e.g.
+"Attack - damage the enemy [8]". While the player is focused (focus_on until
+focus_off), Attack includes the pending focus ("[13]" with a Magic Spear).
+live_stats() gives those numbers; the status box's "Combat stats" panel
+(ui.scene_pane) shows the same ones through panel_stats(). Both T9 functions are
+imported when used; until T9 is merged, stats come from state.snapshot()
+(fallback_stats) and COMBAT_HELP is formatted here (both stand-ins).
 The ground is "▔" in the scene's ground color (art.scenes.ground_style).
 
 Called by TerminalUI (T4) with the ui object described in T4 requirement 6;
@@ -25,7 +34,7 @@ event, end) keeps drawing it: a floating "-2" that outlasts its event keeps
 fading while the buttons are waiting for the next choice.
 
 Pure helpers (tested without a terminal): fmt_num, bar_color, bar_cells,
-enemy_symbol, compute_layout, Side.apply / Side.color.
+enemy_symbol, compute_layout, Side.apply / Side.color, fallback_stats, help_texts.
 """
 
 from __future__ import annotations
@@ -33,7 +42,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from art.scenes import ground_style
-from game.mechanics import COMBAT_HELP
 from ui.layout import Rect
 from ui.loop import Key, Mouse, Tween, View
 from ui.term import BAD, BLACK, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, TEXT
@@ -120,10 +128,12 @@ BUTTON_H = 3
 COMPACT_RUN_H = 1               # Run as a one-row button when the box is short
 
 
-def tip_lines_for(width: int) -> int:
-    """Rows the help line needs in a box this wide: the longest help text wrapped (1-3)."""
-    texts = list(COMBAT_HELP.values()) + [RUN_DISABLED, HINT]
-    return tooltip_lines(texts, tooltip_width(width), MAX_TIP_LINES)
+def tip_lines_for(width: int, texts=None) -> int:
+    """Rows the help line needs in a box this wide: the longest help text wrapped (1-3).
+    texts: the help texts that can show (default: those of the current fight)."""
+    if texts is None:
+        texts = all_help_texts(_state)
+    return tooltip_lines(list(texts), tooltip_width(width), MAX_TIP_LINES)
 
 
 def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
@@ -175,9 +185,112 @@ def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
     return CombatLayout(box, arena, ground_y, symbol_y, bar_y, label_y, buttons, tooltip_y, tip_lines)
 
 
-def layout_for(box: Rect) -> CombatLayout:
-    """compute_layout with as many help rows as this box's width needs."""
-    return compute_layout(box, tip_lines_for(box.w))
+def layout_for(box: Rect, st: "CombatState | None" = None) -> CombatLayout:
+    """compute_layout with as many help rows as this box's width needs. The rows are
+    counted for every help text the fight can show (focused or not), so the buttons
+    never move during a fight."""
+    return compute_layout(box, tip_lines_for(box.w, all_help_texts(st or _state)))
+
+
+# ---------------------------------------------------------------------------------------
+#                              Combat stats and help text (T10)
+# ---------------------------------------------------------------------------------------
+STAT_KEYS = ("attack", "block", "heal", "focus", "armor")
+DEFAULT_STATS = {"attack": 0.5, "block": 2, "heal": 2, "focus": 2, "armor": 0,
+                 "gear": [{"slot": "Weapon", "name": "None", "effect": "0.5 attack"}]}
+
+
+def fallback_stats(snap: dict) -> dict:
+    """A stand-in for game.mechanics.combat_stats (T9) built from state.snapshot(),
+    with the rules fight() used in 2022. Only used while combat_stats is missing."""
+    items = tuple(snap.get("items") or ())
+    weapon, armor_name = snap.get("weapon"), snap.get("armor_name")
+    attack = float(snap.get("attack", 0.5)) if weapon else 0.5
+    armor = float(snap.get("armor", 0))
+    block = 2 + (3 if "Shield" in items else 0)
+    heal = 5 if armor_name == "Magic Tunic" else 2
+    focus = 5 if weapon == "Magic Spear" else 2
+    w_effect = f"{fmt_num(attack)} attack" + (f", +{fmt_num(focus)} focus" if focus != 2 else "")
+    gear = [{"slot": "Weapon", "name": weapon or "None", "effect": w_effect}]
+    if armor_name:
+        a_effect = f"{fmt_num(armor)} armor" + (f", heal {fmt_num(heal)}" if heal != 2 else "")
+        gear.append({"slot": "Armor", "name": armor_name, "effect": a_effect})
+    if "Shield" in items:
+        gear.append({"slot": "Shield", "name": "Shield", "effect": "+3 block"})
+    return {"attack": attack, "block": block, "heal": heal, "focus": focus, "armor": armor,
+            "gear": gear}
+
+
+def stats_for(state) -> dict:
+    """game.mechanics.combat_stats(state) (T9), or fallback_stats until it exists."""
+    if state is None:
+        return dict(DEFAULT_STATS)
+    try:
+        from game.mechanics import combat_stats
+    except ImportError:
+        return fallback_stats(state.snapshot())
+    return combat_stats(state)
+
+
+class _Nums(dict):
+    """str.format_map helper: numbers shown with fmt_num; unknown keys stay as written."""
+
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+def help_texts(stats: dict) -> dict:
+    """action -> hover text: game.mechanics.format_combat_help(stats) (T9). Until it
+    exists, COMBAT_HELP is formatted here the same way (numbers without ".0")."""
+    try:
+        from game.mechanics import format_combat_help
+    except ImportError:
+        from game.mechanics import COMBAT_HELP
+        nums = _Nums({k: fmt_num(v) for k, v in stats.items() if isinstance(v, (int, float))})
+        return {k: v.format_map(nums) for k, v in COMBAT_HELP.items()}
+    return format_combat_help(stats)
+
+
+def _base_stats(st: "CombatState") -> dict:
+    return dict(st.stats_fn()) if st.stats_fn is not None else dict(DEFAULT_STATS)
+
+
+def is_focused(st: "CombatState | None" = None) -> bool:
+    st = st or _state
+    return "focus" in st.player.modes
+
+
+def live_stats(st: "CombatState | None" = None) -> dict:
+    """The fight's stats right now: combat_stats, with Attack including the pending
+    focus while the player is focused (between focus_on and focus_off)."""
+    st = st or _state
+    stats = _base_stats(st)
+    if is_focused(st):
+        extra = st.player.focus_amount or stats.get("focus", 0)
+        stats["attack"] = stats.get("attack", 0) + extra
+    return stats
+
+
+def panel_stats(state=None) -> dict:
+    """What the status box's Combat stats panel shows: live_stats() plus
+    "focused": bool. Before begin() (no fight running) it comes from `state`."""
+    if _state.active or state is None:
+        stats = live_stats(_state)
+        stats["focused"] = is_focused(_state)
+    else:
+        stats = stats_for(state)
+        stats["focused"] = False
+    return stats
+
+
+def all_help_texts(st: "CombatState") -> list:
+    """Every help text the fight can show, focused or not (sizes the help rows)."""
+    base = _base_stats(st)
+    texts = list(help_texts(base).values())
+    focused = dict(base)
+    focused["attack"] = base.get("attack", 0) + (st.player.focus_amount or base.get("focus", 0))
+    texts.append(help_texts(focused).get("attack", ""))
+    return texts + [RUN_DISABLED, HINT]
 
 
 # ---------------------------------------------------------------------------------------
@@ -214,6 +327,7 @@ class Side:
     flash: tuple | None = None                  # (color, start time)
     floats: list = field(default_factory=list)
     bar: Tween | None = None
+    focus_amount: float = 0                     # from the last focus_on event
 
     # ---- what to draw -----------------------------------------------------------------
     def state_color(self):
@@ -263,6 +377,8 @@ class Side:
             return EVENT_SECONDS
         if kind in ("block_on", "focus_on"):
             mode = kind[:-3]
+            if mode == "focus":
+                self.focus_amount = amount or 0
             if mode in self.modes:
                 self.modes.remove(mode)
             self.modes.append(mode)
@@ -285,6 +401,7 @@ class CombatState:
         self.can_run = True
         self.active = False
         self.scene: str | None = None            # ground color
+        self.stats_fn = None                      # () -> combat_stats dict (T10)
 
     def side(self, who: str) -> Side:
         return self.player if who == "player" else self.foe
@@ -294,14 +411,16 @@ class CombatState:
 
     def ensure_group(self, lay: CombatLayout) -> ButtonGroup:
         """One ButtonGroup for the whole fight, so hover and keyboard focus carry over."""
+        texts = help_texts(live_stats(self))
         if self.group is None:
-            buttons = [Button(LABELS[a], lay.buttons[a], tooltip=COMBAT_HELP.get(a)) for a in ACTIONS]
+            buttons = [Button(LABELS[a], lay.buttons[a]) for a in ACTIONS]
             self.group = ButtonGroup(buttons)
         for a, b in zip(ACTIONS, self.group.buttons):
             b.rect = lay.buttons[a]
+            b.tooltip = texts.get(a)
         run = self.group.buttons[ACTIONS.index("run")]
         run.disabled = not self.can_run
-        run.tooltip = RUN_DISABLED if run.disabled else COMBAT_HELP.get("run")
+        run.tooltip = RUN_DISABLED if run.disabled else texts.get("run")
         if run.disabled and self.group.focus == ACTIONS.index("run"):
             self.group.focus = None
         return self.group
@@ -369,7 +488,7 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
 def draw_combat(term, rect, now: float, st: CombatState | None = None, choosing: bool = False) -> CombatLayout:
     """The whole box: border, arena, buttons and the help line."""
     st = st or _state
-    lay = layout_for(rect)
+    lay = layout_for(rect, st)
     draw_box(term, rect, title=st.title())
     draw_arena(term, lay, st, now)
     group = st.ensure_group(lay)
@@ -511,6 +630,9 @@ def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max) -> None:
     _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max)
     _state.active = True
     _state.scene = getattr(getattr(ui, "scene_pane", None), "scene", None)
+    state = getattr(ui, "state", None)
+    if state is not None:
+        _state.stats_fn = lambda: stats_for(state)
     st = _state
     menus.set_open(ui, _OpenCombat(st))      # stays drawn between combat calls
 

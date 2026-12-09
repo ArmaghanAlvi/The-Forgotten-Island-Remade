@@ -2,14 +2,23 @@
 
 import io
 import unittest
+from unittest import mock
 
-from game.mechanics import COMBAT_HELP
 from ui import combat_view as cv
 from ui.layout import Layout, Rect
 from ui.loop import Key, Mouse
 from ui.term import BAD, BLOCK, FOCUS, GOOD, TEXT, Terminal
 
 FPS = 30
+
+# Long help texts (the 2022 wording), so wrapping is tested whatever COMBAT_HELP says (T10)
+LONG_HELP = {
+    "attack": "Attack - does as much damage as your weapon to the enemy (no weapon means only 0.5 damage)",
+    "block": "Block - Blocks 2 damage from the enemy (5 if you have a shield)",
+    "heal": "Heal - Recovers 2 health (5 if you have a Magic Tunic)",
+    "focus": "Focus - +2 damage for one turn (5 if you have a Magic Spear)",
+    "run": "Run - Allows you to escape the battle; doesn't always work",
+}
 
 
 class FakeUI:
@@ -301,8 +310,9 @@ class TestFlow(unittest.TestCase):
         self.ui.inputs = [(0.1, Mouse("move", hx, hy)), (0.5, Key("1"))]
         cv.choose(self.ui, True)
         # the whole help text shows, wrapped onto the box's bottom rows (no "…")
-        self.assertEqual(self.tip_text(), COMBAT_HELP["heal"])
+        self.assertEqual(self.tip_text(), cv.help_texts(cv.live_stats())["heal"])
 
+    @mock.patch.object(cv, "help_texts", lambda stats: dict(LONG_HELP))
     def test_long_help_wraps_inside_the_box(self):
         for cols, rows in ((120, 34), (160, 45)):
             self.ui = FakeUI(cols, rows)
@@ -311,7 +321,7 @@ class TestFlow(unittest.TestCase):
             ax, ay = center(self.button("attack").rect)
             self.ui.inputs = [(0.1, Mouse("move", ax, ay)), (0.5, Key("2"))]
             cv.choose(self.ui, True)
-            self.assertEqual(self.tip_text(), COMBAT_HELP["attack"], (cols, rows))
+            self.assertEqual(self.tip_text(), LONG_HELP["attack"], (cols, rows))
             box = self.ui.layout.overlay
             lay = cv.layout_for(box)
             self.assertEqual(lay.box, box)                      # the box keeps its size

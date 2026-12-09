@@ -11,10 +11,13 @@ Extras beyond the contract:
   Button.lines(width) / Button.needed_height(label, width)   label wrapping (1 or 2 lines)
   A Button less than 3 rows high is drawn compact: one row, "‹ label ›", no border.
   ButtonGroup(buttons, focus=None), .draw(term), .focus, .hover, .reset()
+  big_text(text) -> 5 rows; draw_big_text(term, rect, text, fg)   the large clock font (T10)
+  crack_cells(w, h, seed) -> [(x, y, char, t)]   the day_reset crack, t in 0..1 (T10)
 """
 
 from __future__ import annotations
 
+import random
 import textwrap
 
 from .loop import Key, Mouse
@@ -349,3 +352,109 @@ class ButtonGroup:
                 if was is not None and was == i:
                     return self._choose(i)
         return None
+
+
+# --------------------------------------------------------------------------
+# Large clock font (T10, day_reset): an original 5-row block font
+# --------------------------------------------------------------------------
+
+BIG_FONT_ROWS = 5
+_BIG_SRC = {
+    "0": ["#####", "#   #", "#   #", "#   #", "#####"],
+    "1": ["  #  ", " ##  ", "  #  ", "  #  ", " ### "],
+    "2": ["#####", "    #", "#####", "#    ", "#####"],
+    "3": ["#####", "    #", " ####", "    #", "#####"],
+    "4": ["#   #", "#   #", "#####", "    #", "    #"],
+    "5": ["#####", "#    ", "#####", "    #", "#####"],
+    "6": ["#####", "#    ", "#####", "#   #", "#####"],
+    "7": ["#####", "    #", "   # ", "  #  ", "  #  "],
+    "8": ["#####", "#   #", "#####", "#   #", "#####"],
+    "9": ["#####", "#   #", "#####", "    #", "#####"],
+    ":": ["   ", " # ", "   ", " # ", "   "],
+    "/": ["    #", "   # ", "  #  ", " #   ", "#    "],
+    " ": ["   ", "   ", "   ", "   ", "   "],
+    "A": [" ### ", "#   #", "#####", "#   #", "#   #"],
+    "M": ["#   #", "## ##", "# # #", "#   #", "#   #"],
+    "P": ["#### ", "#   #", "#### ", "#    ", "#    "],
+}
+BIG_FONT = {ch: [row.replace("#", "█") for row in rows] for ch, rows in _BIG_SRC.items()}
+
+
+def big_text(text: str) -> list[str]:
+    """text in the large font: BIG_FONT_ROWS strings of equal width, one column between
+    letters. Characters the font doesn't have are drawn as a space."""
+    glyphs = [BIG_FONT.get(ch.upper(), BIG_FONT[" "]) for ch in str(text)]
+    if not glyphs:
+        return [""] * BIG_FONT_ROWS
+    return [" ".join(g[i] for g in glyphs) for i in range(BIG_FONT_ROWS)]
+
+
+def draw_big_text(term, rect, text: str, fg=TEXT) -> None:
+    """text in the large font, centered in rect. If it doesn't fit, plain text instead."""
+    if rect is None or rect.w <= 0 or rect.h <= 0:
+        return
+    rows = big_text(text)
+    w = len(rows[0])
+    if w > rect.w or len(rows) > rect.h:
+        draw_text_centered(term, rect, rect.y + rect.h // 2, str(text), fg, bold=True)
+        return
+    x = rect.x + (rect.w - w) // 2
+    y = rect.y + (rect.h - len(rows)) // 2
+    for i, row in enumerate(rows):
+        term.put(x, y + i, row, fg)
+
+
+# --------------------------------------------------------------------------
+# The crack (T10, day_reset)
+# --------------------------------------------------------------------------
+
+_CRACK_DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+CRACK_FORKS = 8           # most extra branches one crack gets
+
+
+def _crack_char(dx: int, dy: int, rng) -> str:
+    if dy == 0:
+        return "_" if rng.random() < 0.4 else "-"
+    if dx == 0:
+        return "|"
+    return "\\" if dx == dy else "/"
+
+
+def crack_cells(w: int, h: int, seed: int = 0, origin=None) -> list[tuple[int, int, str, float]]:
+    """A crack across a w x h area: [(x, y, char, t)], t from 0 (the first cell, at the
+    origin) to 1 (the farthest cell). Branches start from one point, wander within 45°
+    of their heading (so each one always reaches an edge) and fork now and then.
+    Deterministic for a seed; uses its own Random, never the game's."""
+    if w <= 0 or h <= 0:
+        return []
+    rng = random.Random(seed)
+    ox, oy = origin if origin is not None else (int(w * 0.42), int(h * 0.38))
+    ox, oy = max(0, min(w - 1, ox)), max(0, min(h - 1, oy))
+    cells: dict[tuple[int, int], tuple[str, int]] = {(ox, oy): ("*", 0)}
+    first = rng.randrange(8)
+    branches = [(ox, oy, (first + k * 8 // 5) % 8, 0) for k in range(5)]
+    forks = 0
+    while branches:
+        x, y, main, dist = branches.pop()
+        d = main
+        while True:
+            r = rng.random()
+            if r < 0.22:
+                d = (main + 1) % 8
+            elif r < 0.44:
+                d = (main - 1) % 8
+            elif r < 0.7:
+                d = main
+            dx, dy = _CRACK_DIRS[d]
+            x, y, dist = x + dx, y + dy, dist + 1
+            if not (0 <= x < w and 0 <= y < h):
+                break
+            if (x, y) not in cells:
+                cells[(x, y)] = (_crack_char(dx, dy, rng), dist)
+            if forks < CRACK_FORKS and dist > 2 and rng.random() < 0.05:
+                forks += 1
+                branches.append((x, y, (main + rng.choice((-2, -1, 1, 2))) % 8, dist))
+    far = max(dist for _, dist in cells.values()) or 1
+    out = [(x, y, ch, dist / far) for (x, y), (ch, dist) in cells.items()]
+    out.sort(key=lambda c: c[3])
+    return out

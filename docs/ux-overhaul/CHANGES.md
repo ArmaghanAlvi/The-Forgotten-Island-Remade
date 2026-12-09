@@ -22,3 +22,13 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 - The word "remember" in "You remember dying" is drawn in italics, as the 2022 version's terminal showed it.
 - The screen redraws when the window is resized, and pauses with a message if the window is smaller than 120×34.
 - The title screen, the story text and the game rules are unchanged, and the old text interface is still available with `FI_UI=plain`.
+
+## Step 4: screen
+
+- Every story line is followed by one empty line, so the story is easier to read. The "..." pauses stay together, with the empty line after the group, and the ending art is drawn exactly as written.
+- In auto mode, each line now stays long enough to read it: longer lines wait longer, and the dramatic pauses the story asks for are kept.
+- Endings are centered: the ending art as one block, so its letters keep lining up, and the text line by line, at most 100 columns wide.
+- Switching into and out of an ending fades the whole screen to black and back, and the game fades in from black after the title screen instead of appearing all at once.
+- Running out of time at the end of the day has its own sequence: the picture cracks, the watch runs back hour by hour in large numbers from 12:00 AM to 6:00 AM, slowly at first and then faster, then the date shows (except the first time, so the story can still reveal it), before the day restarts on the beach. The story stays on screen throughout.
+- Hovering a combat button now shows the actual number, for example "Attack - damage the enemy [8]". While you are focused, Attack includes the extra damage.
+- During a fight the status box shows your combat stats instead of going dark: your weapon, armor and shield, and Attack, Block, Heal, Focus and Armor, which update when you focus. After the fight the normal status comes back and flashes what changed.
