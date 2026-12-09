@@ -8,7 +8,6 @@
       "Bash(git checkout:*)",
       "Bash(git stash:*)",
       "Bash(git rebase:*)",
-      "Bash(git merge:*)",
       "Bash(git rm:*)",
       "Bash(git mv:*)",
       "Bash(git clean:*)",
