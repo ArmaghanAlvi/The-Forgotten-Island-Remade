@@ -1,9 +1,16 @@
 """GameState: everything that used to be a global variable in the 2022 main.py."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, fields
 
 AUTO_SPEED = 0.62
+# Auto mode (T9): the wait after a story line grows with its length, keeps the authored
+# dramatic pauses (delay * AUTO_SPEED) when those are longer, and never passes the cap.
+AUTO_BASE_WAIT = 0.9
+AUTO_PER_CHAR = 0.045
+AUTO_MAX_WAIT = 8.0
+LOOP_DATE = "3/14/22"          # the date on the watch, shown by day_reset after the first loop
 MAX_HP = 20
 MATERIAL_NAMES = ("sticks", "stone", "vines", "turtle_shell")
 
@@ -38,6 +45,21 @@ def insanity_word(insanity: int) -> str:
     return "Sane"
 
 
+_ESCAPE = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
+
+
+def strip_escapes(text: str) -> str:
+    """`text` without ANSI escape codes (e.g. the italics in "You \x1B[3mremember\x1B[0m")."""
+    return _ESCAPE.sub("", text)
+
+
+def auto_wait(text: str, delay: float) -> float:
+    """How long auto mode waits after a story line (UI_CONTRACT.md section 9).
+    Manual mode doesn't use it."""
+    visible = strip_escapes(text)
+    return min(AUTO_MAX_WAIT, max(AUTO_BASE_WAIT + AUTO_PER_CHAR * len(visible), delay * AUTO_SPEED))
+
+
 def _fresh_materials() -> dict[str, int]:
     return {name: 0 for name in MATERIAL_NAMES}
 
@@ -53,6 +75,9 @@ class GameState:
     day: int = 1
     insanity: int = 0
     endings: set[str] = field(default_factory=set)   # "escape" | "new_beginnings" | "insanity"
+    # T9: the player died after failing the raft escape at the unfamiliar beach (Event 6a).
+    # The next restart plays the raft memory, then clears this.
+    raft_death: bool = False
 
     # player stats
     hp: float = MAX_HP

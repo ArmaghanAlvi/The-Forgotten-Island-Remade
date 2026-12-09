@@ -43,7 +43,7 @@ class CombatTests(unittest.TestCase):
         self.assertIn("You blocked the fox's attack.", ui.output)
         self.assertIn("You attacked the fox. The fox has 2/5 hp remaining.", ui.output)
         self.assertIn("You focus on your breathing and gain +2 attack for one turn.", ui.output)
-        self.assertIn("You take a momement to catch your breath. You recovered 2 hp and have 20/20 hp.", ui.output)
+        self.assertIn("You take a moment to catch your breath. You recovered 2 hp and have 20/20 hp.", ui.output)
         self.assertEqual(state.hp, 19)
         self.assertEqual(state.weapon_dmg, 3)          # focus doesn't stick
 
@@ -92,6 +92,7 @@ class CombatTests(unittest.TestCase):
 
     def test_combat_help_kept_for_tooltips(self):
         self.assertEqual(set(COMBAT_HELP), {"attack", "block", "heal", "focus", "run"})
+        self.assertNotIn("weapin", " ".join(COMBAT_HELP.values()))
 
 
 class ActionTests(unittest.TestCase):

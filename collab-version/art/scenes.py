@@ -525,6 +525,57 @@ ccc    BBBBB    ccc        cc cc ccc cc ccc c     ccc    BB    cc    ccc
 """
 
 
+HOSPITAL_ROWS = r"""
+________________________________________________________________________
+                  .----------------------.
+                  |    .--.    |         |    .--------------.
+ .----------.     |  .(    ).  |   \ | / |    | __/\_   __/\_|
+ |  ______  |     | (___.__)_) |  -- O --|    |/     \_/     |  \___+__/
+ | |  ||  | |     |------------+---------|    |  72     98%  |  .-. |
+ | |__||__| |     |  ~~   ~~~  |   ~~  ~ |    '--[o]----[o]--'  | | |
+ | |  ||  | |     | ~~~  ~~ ~~ |  ~ ~~~  |         \____/       |~| |
+ | |__||__| |     '----------------------'                      '-' |
+ |          |      [____________________]                        :  |
+ |       o==| ----+-----+-----+-----+-----+-----+-----+-----.----.+-|---
+ |          |  __                                           |    |  |
+ |  ______  | |  |   .-~~~~~~~~~~~~~~~~~~~~~~~~~~~~-.       |    |  |
+ | |      | | |  | .'  ~    ~    ~    ~    ~    ~   `.(``````)   |  |
+ | |      | | |  |(  ~    ~    ~    ~    ~    ~    ~  )(______)  |  |
+ | |______| | |  |==========================================|    |  |
+ |          | |  |__________________________________________|    |  |
+_|__________|_|__|  ||                                  ||  |____|_/|\_
+                    ()                                  ()       o     o
+________________________________________________________________________
+|       |       |       |       |       |       |       |       |
+    |       |       |       |       |       |       |       |       |
+"""
+
+HOSPITAL_COLORS = """
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+                  WWWWWWWWWWWWWWWWWWWWWWWW
+                  W    WWWW    W         W    kkkkkkkkkkkkkkkk
+ TTTTTTTTTTTT     W  WW    WW  W   o o o W    k GGGGG   GGGGGk
+ t  TTTTTT  t     W wwwwwwwwww W  oo y ooW    kG     GGG     k  kkkkkkkk
+ t T  TT  T t     WWWWWWWWWWWWWWWWWWWWWWWW    k  yy     yyy  k  WWW k
+ t TTTTTTTT t     W  Bb   BBb  W   BB  B W    kkkkrkkkkkkrkkkk  W W k
+ t T  TT  T t     W BbB  BB BB W  B bBB  W         kkkkkk       WcW k
+ t TTTTTTTT t     WWWWWWWWWWWWWWWWWWWWWWWW                      WWW k
+ t          t      kkkkkkkkkkkkkkkkkkkkkk                        c  k
+ t       kkkt wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkkkkkkwwkwww
+ t          t  kk                                           k    k  k
+ t  TTTTTT  t k  k   BBccccccccccccccccccccccccccccBB       k    k  k
+ t T      T t k  k BB  c    c    c    c    c    c   BBWWWWWWWW   k  k
+ t T      T t k  kB  c    c    c    c    c    c    c  WWWWWWWWk  k  k
+ t TTTTTTTT t k  kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwk    k  k
+ t          t k  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk    k  k
+TtTTTTTTTTTTtTkkkk  kk                                  kk  kkkkkkkkkkk
+                    KK                                  KK       K     K
+KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK
+K       K       K       K       K       K       K       K       K
+    K       K       K       K       K       K       K       K       K
+"""
+
+
 SCENES: dict[str, Scene] = {
     "beach": _scene(BEACH_ROWS, BEACH_COLORS),
     "forest": _scene(FOREST_ROWS, FOREST_COLORS),
@@ -535,6 +586,7 @@ SCENES: dict[str, Scene] = {
     "volcano": _scene(VOLCANO_ROWS, VOLCANO_COLORS),
     "unknown_beach": _scene(UNKNOWN_BEACH_ROWS, UNKNOWN_BEACH_COLORS, {'b': (44, 92, 98), 'B': (78, 132, 128), 'c': (150, 190, 180), 'S': (140, 118, 84), 'k': (112, 116, 110)}),
     "ocean": _scene(OCEAN_ROWS, OCEAN_COLORS, {'p': (150, 110, 160), 'q': (230, 150, 120)}),
+    "hospital": _scene(HOSPITAL_ROWS, HOSPITAL_COLORS),
 }
 
 

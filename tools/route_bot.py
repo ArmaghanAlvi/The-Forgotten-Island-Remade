@@ -166,6 +166,11 @@ class Stop(Exception):
         self.cls, self.detail, self.show_tail = cls, detail, show_tail
 
 
+def is_collab(game_dir):
+    """The collab version defaults to its full-screen terminal UI; the bot reads plain text."""
+    return os.path.basename(os.path.normpath(os.path.abspath(game_dir))) == "collab-version"
+
+
 class Run:
     def __init__(self, game_dir, entry, route, seed, idle, timeout):
         self.route, self.seed, self.entry = route, seed, entry
@@ -397,6 +402,8 @@ class Run:
             try:
                 os.chdir(game)
                 env = dict(os.environ, TERM="xterm-256color")
+                if is_collab(self.src):
+                    env["FI_UI"] = "plain"     # the collab version's print/input UI (T9)
                 os.execve(sys.executable, [sys.executable, "-I", "-B", "-W", "ignore::SyntaxWarning",
                                            "-c", WRAPPER, str(self.seed), self.entry], env)
             finally:

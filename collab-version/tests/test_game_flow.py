@@ -97,10 +97,12 @@ class EndingTests(unittest.TestCase):
         self.assertIn((True,), ui.calls_named("ending_mode"))
         self.assertIn("You are home.", ui.output)
         self.assertIn("You have unlocked 1/3 endings!", ui.output)
-        # ending_mode(True) comes before the ending's first line
-        names = [c[0] for c in ui.calls]
+        # T9: the story part keeps the art; ending_mode(True) comes after it, before the banner
         first_line = ui.calls.index(("story", ("You drift in the ocean for a while.", 3)))
-        self.assertEqual(names[first_line - 1], "ending_mode")
+        self.assertEqual(ui.calls[first_line - 1], ("set_scene", ("ocean",)))
+        on = ui.calls.index(("ending_mode", (True,)))
+        self.assertLess(ui.calls.index(("story", ("You are home.", 3))), on)
+        self.assertLess(on, ui.calls.index(("banner", (endings.ESCAPE_ART,))))
 
     def test_new_beginnings_ending(self):
         ui = RoutePlayer("talk")
@@ -109,7 +111,7 @@ class EndingTests(unittest.TestCase):
         self.assertIn(("Guardian Beast", 100, 100), [args[:3] for args in ui.calls_named("combat_begin")])
         self.assertIn((False,), ui.calls_named("combat_choose"))   # can't run from the boss
         self.assertIn(("volcano",), ui.calls_named("set_scene"))
-        self.assertIn("You fall asleep immidiately, content.", ui.output)
+        self.assertIn("You fall asleep immediately, content.", ui.output)
 
     def test_insanity_ending_after_five_restarts(self):
         ui = RoutePlayer("die")
@@ -188,12 +190,14 @@ class RestartTests(unittest.TestCase):
             play(ui, 0, state)
         self.assertEqual(state.restarts, 1)
         self.assertEqual(state.death_count, 0)
-        self.assertEqual(len(ui.calls_named("death")), 1)
+        # T9: the hour-24 restart is day_reset(), not death()
+        self.assertEqual(ui.calls_named("death"), [])
+        self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", None)])
         self.assertEqual(state.day, 2)
         self.assertIn("You weren't here seconds ago.", ui.output)
-        # death() comes before the restart text
+        # day_reset() comes before the restart text
         names = [c[0] for c in ui.calls]
-        self.assertLess(names.index("death"),
+        self.assertLess(names.index("day_reset"),
                         ui.calls.index(("story", ("You wake up laying on sand.", 2))))
 
     def test_story_death_then_restart(self):

@@ -63,7 +63,8 @@ NEW_BEGINNINGS_ART = _art(r"""
 |/    )_)(_______/(_______)
 
  ______   _______  _______ _________ _        _       _________ _        _______  _______
-(  ___ \ (  ____ \(  ____ \__   __/( (    /|( (    /|\__   __/( (    /|(  ____ \(  ____ | (   ) )| (    \/| (    \/   ) (   |  \  ( ||  \  ( |   ) (   |  \  ( || (    \/| (    \/
+(  ___ \ (  ____ \(  ____ \\__   __/( (    /|( (    /|\__   __/( (    /|(  ____ \(  ____ \
+| (   ) )| (    \/| (    \/   ) (   |  \  ( ||  \  ( |   ) (   |  \  ( || (    \/| (    \/
 | (__/ / | (__    | |         | |   |   \ | ||   \ | |   | |   |   \ | || |      | (_____
 |  __ (  |  __)   | | ____    | |   | (\ \) || (\ \) |   | |   | (\ \) || | ____ (_____  )
 | (  \ \ | (      | | \_  )   | |   | | \   || | \   |   | |   | | \   || | \_  )      ) |
@@ -105,6 +106,7 @@ GRID = _art(r"""
 """)
 
 ENDING_NAMES = ("escape", "new_beginnings", "insanity")
+ENDING_GAP = "\n" * 8          # drawn after an ending's banner, before the next text (T9)
 
 # Insanity ending curve (UI_CONTRACT.md section 9)
 INSANITY_LINES = 100
@@ -124,7 +126,8 @@ def insanity_delays() -> list[float]:
 
 
 def run_ending(ui, state, name: str) -> str:
-    ui.ending_mode(True)
+    """Escape and New Beginnings tell their story with the art still showing and switch to
+    ending mode right before the unlock screen; Insanity is in ending mode from the start."""
     if name == "escape":
         return _escape(ui, state)
     if name == "new_beginnings":
@@ -152,7 +155,16 @@ def _continue_choice(ui, state) -> str:
     return "quit"
 
 
+def _unlock_screen(ui, header: str, art: str) -> None:
+    """The ending's banner on a cleared, full-width story pane, then the gap."""
+    ui.clear_story()
+    ui.log(header)
+    ui.banner(art)
+    ui.banner(ENDING_GAP)
+
+
 def _insanity(ui, state) -> str:
+    ui.ending_mode(True)                 # no art at all in this ending
     t = ui.timed_line
     t("You wake up on the sand your head spinning.", 2.5)
     t("Where were you again?", 2.5)
@@ -168,9 +180,7 @@ def _insanity(ui, state) -> str:
     ui.clear_story()
     ui.banner(GRID)
     t("", 0.2)
-    ui.clear_story()
-    ui.log("You unlocked the:")
-    ui.banner(INSANITY_ART)
+    _unlock_screen(ui, "You unlocked the:", INSANITY_ART)
 
     state.endings.add("insanity")
     t("You have unlocked " + str(state.ending_count) + "/3 endings!", 3)
@@ -188,6 +198,7 @@ def _insanity(ui, state) -> str:
 
 def _escape(ui, state) -> str:
     s = ui.story
+    ui.set_scene("ocean")
     s("You drift in the ocean for a while.", 3)
     if state.day > 1:
         s("You wonder why the day hasn't restarted yet.", 3)
@@ -197,19 +208,19 @@ def _escape(ui, state) -> str:
     s("The ship turns towards you, comes closer, and picks you up.", 3)
     s("The kind crew brings you on board and gives you food, water, and a place to rest.", 3)
     ui.dots(3)
+    ui.set_scene("hospital")
     s("When you wake up, you are in a hospital bed, with people standing all around you.", 3)
     s("You stare at them blankly, before you feel a sharp pain in your head as your memories flood back.", 3)
     s("Your eyes fill with tears as you recognise your family", 3)
     s("You are home.", 3)
 
-    ui.clear_story()
-    ui.log("You have unlocked the:")
-    ui.banner(ESCAPE_ART)
+    ui.ending_mode(True)
+    _unlock_screen(ui, "You have unlocked the:", ESCAPE_ART)
     _unlock(ui, state, "escape")
 
     if state.ending_count < 3:
         s("However, in a small corner of your mind, something gives you a choice.", 3)
-        s("You don't know what it is, but you know its real.", 3)
+        s("You don't know what it is, but you know it's real.", 3)
         s("It tells you that things could have gone differently if you had taken a different approach.", 3)
         s("It gives you the choice to either throw yourself back into the loop, or stay here, in relative safety.", 3)
         s("You don't know if it would be worth it to go back, but you need to make a choice.", 3)
@@ -219,19 +230,19 @@ def _escape(ui, state) -> str:
 
 def _new_beginnings(ui, state) -> str:
     s = ui.story
+    ui.set_scene("village")
     s("You live the rest of your life on the island.", 3)
-    s("You learn their language, customs, tradititons, etc.", 3)
-    s("You live out your life, getting married and watching your children, your granchildren, and their children grow up.", 3)
+    s("You learn their language, customs, traditions, etc.", 3)
+    s("You live out your life, getting married and watching your children, your grandchildren, and their children grow up.", 3)
     s("When you die, your only regret is that you never learned about your past.", 3)
 
-    ui.clear_story()
-    ui.log("You unlocked the:")
-    ui.banner(NEW_BEGINNINGS_ART)
+    ui.ending_mode(True)
+    _unlock_screen(ui, "You unlocked the:", NEW_BEGINNINGS_ART)
     _unlock(ui, state, "new_beginnings")
 
     if state.ending_count < 3:
         s("As you lay on your deathbed, something in a small corner of your mind, gives you a choice.", 3)
-        s("You don't know what it is, but you know its real.", 3)
+        s("You don't know what it is, but you know it's real.", 3)
         s("It tells you that things could have gone differently if you had taken a different approach.", 3)
         s("Perhaps you could have regained your memory...", 3)
         s("It gives you the choice to either throw yourself back into the loop, or stay here, dying peacefully.", 3)
