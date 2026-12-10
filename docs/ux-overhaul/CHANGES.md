@@ -30,5 +30,5 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 - Endings are centered: the ending art as one block, so its letters keep lining up, and the text line by line, at most 100 columns wide.
 - Switching into and out of an ending fades the whole screen to black and back, and the game fades in from black after the title screen instead of appearing all at once.
 - Running out of time at the end of the day has its own sequence: the picture cracks, the watch runs back hour by hour in large numbers from 12:00 AM to 6:00 AM, slowly at first and then faster, then the date shows (except the first time, so the story can still reveal it), before the day restarts on the beach. The story stays on screen throughout.
-- Hovering a combat button now shows the actual number, for example "Attack - damage the enemy [8]". While you are focused, Attack includes the extra damage.
+- Hovering a combat button now shows the actual number, for example "Attack - deal damage [8]". While you are focused, Attack includes the extra damage.
 - During a fight the status box shows your combat stats instead of going dark: your weapon, armor and shield, and Attack, Block, Heal, Focus and Armor, which update when you focus. After the fight the normal status comes back and flashes what changed.

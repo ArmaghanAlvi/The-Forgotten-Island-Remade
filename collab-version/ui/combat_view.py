@@ -10,7 +10,7 @@ the buttons don't move while hovering. When the box is too short for that (the
 
 Help text and stats (T10): the help text is
 game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), exactly
-"Attack - damage the enemy [8]", "Block - block damage [2]", "Heal - recover health
+"Attack - deal damage [8]", "Block - block damage [2]", "Heal - recover health
 [5]", "Focus - increase damage for one turn [+5]" (HELP_TEMPLATES). While the player
 is focused (focus_on until focus_off), Attack includes the pending focus ("[13]"
 with a Magic Spear). The bracketed number is drawn in VALUE_COLORS: Attack BAD,
@@ -36,8 +36,14 @@ animation is stored with its start time, so whichever view is running (choose,
 event, end) keeps drawing it: a floating "-2" that outlasts its event keeps
 fading while the buttons are waiting for the next choice.
 
+Attack slide (T10c): on a "damage" or "blocked" event the attacker (the side other
+than `who`) slides toward the opponent, SLIDE_OUT out to where the opponent's HP bar
+starts, then SLIDE_BACK back; the flash, the "-X" / "blocked" and the HP change land
+on the target when it gets there, so the event still takes about 0.7 s.
+
 Pure helpers (tested without a terminal): fmt_num, bar_color, bar_cells,
-enemy_symbol, compute_layout, Side.apply / Side.color, fallback_stats, help_texts.
+enemy_symbol, compute_layout, Side.apply / Side.color, fallback_stats, help_texts,
+slide_fraction.
 """
 
 from __future__ import annotations
@@ -57,6 +63,8 @@ FLASH_SECONDS = 0.4          # damage / heal flash on the symbol
 FLOAT_IN, FLOAT_HOLD, FLOAT_OUT = 0.15, 0.35, 0.2   # floating "+X" / "-X" (~0.7 s)
 BAR_SECONDS = 0.4            # HP bar animation
 EVENT_SECONDS = 0.55         # damage / heal / blocked: event() returns after this
+SLIDE_OUT = 0.15             # attack slide (T10c): the attacker's symbol slides toward the
+SLIDE_BACK = 0.15            # opponent, the hit lands there, then it slides back
 STATE_SECONDS = 0.3          # block_on/off, focus_on/off: just the color change
 BEGIN_SECONDS = 0.45         # bars fill up when the fight starts
 END_HOLD = 1.2               # win/fled message stays at least this long (or until Enter/click)
@@ -246,11 +254,11 @@ class _Nums(dict):
 # The hover text (T10b): exactly these, with the player's current numbers. T9's
 # format_combat_help produces the same strings; these are used until it exists.
 HELP_TEMPLATES = {
-    "attack": "Attack - damage the enemy [{attack}]",
+    "attack": "Attack - deal damage [{attack}]",
     "block": "Block - block damage [{block}]",
     "heal": "Heal - recover health [{heal}]",
     "focus": "Focus - increase damage for one turn [+{focus}]",
-    "run": "Run - escape the battle; doesn't always work",
+    "run": "Run - try to escape the battle",
 }
 # Colors of the bracketed numbers: VALUE_COLORS (ui.scene_pane), shared with the
 # Combat stats panel. Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS.
@@ -385,6 +393,12 @@ class Side:
             return self.hp
         return self.bar.value(now)
 
+    def hp_at(self, now: float) -> float:
+        """The HP the numbers show: the old value until a delayed hit lands (T10c)."""
+        if self.bar is not None and now < self.bar.t0:
+            return self.bar.start
+        return self.hp
+
     # ---- events -----------------------------------------------------------------------
     def set_hp(self, hp: float, now: float) -> None:
         start = self.shown_hp(now)
@@ -439,6 +453,7 @@ class CombatState:
         self.active = False
         self.scene: str | None = None            # ground color
         self.stats_fn = None                      # () -> combat_stats dict (T10)
+        self.slide: tuple[str, float] | None = None   # (attacker "player" | "enemy", start)
 
     def side(self, who: str) -> Side:
         return self.player if who == "player" else self.foe
@@ -471,10 +486,11 @@ _state = CombatState()
 # ---------------------------------------------------------------------------------------
 def _draw_bar(term, x: int, y: int, width: int, side: Side, now: float) -> None:
     filled = bar_cells(side.shown_hp(now), side.max_hp, width)
-    color = bar_color(side.hp, side.max_hp)
+    hp = side.hp_at(now)
+    color = bar_color(hp, side.max_hp)
     term.put(x, y, "█" * filled, color, BLACK)
     term.put(x + filled, y, "░" * (width - filled), DIM, BLACK)
-    term.put(x + width + 1, y, f"{fmt_num(side.hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
+    term.put(x + width + 1, y, f"{fmt_num(hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
 
 
 def _draw_floats(term, side: Side, sym_x: int, y: int, right: bool, now: float) -> None:
@@ -487,6 +503,20 @@ def _draw_floats(term, side: Side, sym_x: int, y: int, right: bool, now: float) 
         color = _lerp(BLACK, f.color, a)
         x = sym_x + 2 if right else sym_x - 1 - len(f.text)
         term.put(x, y, f.text, color, BLACK, bold=True)
+
+
+def slide_fraction(st: "CombatState", who: str, now: float) -> float:
+    """How far `who`'s symbol is along its attack slide: 0 at home, 1 at the far point
+    (reached SLIDE_OUT after the start, quick at first), back to 0 SLIDE_BACK later."""
+    if st.slide is None or st.slide[0] != who:
+        return 0.0
+    t = now - st.slide[1]
+    if t < 0 or t >= SLIDE_OUT + SLIDE_BACK:
+        return 0.0
+    if t < SLIDE_OUT:
+        u = t / SLIDE_OUT
+        return 1 - (1 - u) ** 2
+    return 1 - (t - SLIDE_OUT) / SLIDE_BACK
 
 
 def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
@@ -516,8 +546,13 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
         name = st.title()[: bar_w + 1 + num_w]
         term.put(ex, lay.label_y, name, DIM, BLACK)
     if lay.symbol_y >= a.y:
-        term.put(p_sym, lay.symbol_y, "@", st.player.color(now), BLACK, bold=True)
-        term.put(e_sym, lay.symbol_y, st.foe.symbol, st.foe.color(now), BLACK, bold=True)
+        # attack slide (T10c): to where the opponent's HP bar starts (the player to the
+        # enemy bar's left end; the enemy the same distance the other way), and back
+        reach = max(0, ex - p_sym)
+        p_x = p_sym + round(reach * slide_fraction(st, "player", now))
+        e_x = e_sym - round(reach * slide_fraction(st, "enemy", now))
+        term.put(p_x, lay.symbol_y, "@", st.player.color(now), BLACK, bold=True)
+        term.put(e_x, lay.symbol_y, st.foe.symbol, st.foe.color(now), BLACK, bold=True)
         _draw_floats(term, st.player, p_sym, lay.symbol_y, True, now)
         _draw_floats(term, st.foe, e_sym, lay.symbol_y, False, now)
 
@@ -694,9 +729,20 @@ def choose(ui, can_run) -> str:
 
 
 def event(ui, who, kind, amount=0, hp=None) -> None:
+    """damage / blocked (T10c): the attacker (the other side) slides over first; the
+    flash, the "-X" or "blocked" and the HP change land when it gets there."""
     st = _state
     side = st.side(who)
-    ui.run(TimedView(st, lambda now: side.apply(kind, amount, hp, now)))
+    if kind in ("damage", "blocked"):
+        attacker = "enemy" if who == "player" else "player"
+
+        def start(now):
+            st.slide = (attacker, now)
+            return SLIDE_OUT + side.apply(kind, amount, hp, now + SLIDE_OUT)
+    else:
+        def start(now):
+            return side.apply(kind, amount, hp, now)
+    ui.run(TimedView(st, start))
 
 
 def end(ui, result, message="") -> None:

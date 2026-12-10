@@ -51,8 +51,8 @@ Step 4 (T10):
   - ending_mode() fades the whole screen to black and back in (MODE_FADE each way);
     start() begins black and fades in.
   - day_reset(end_time, start_time, date_text): the hour-24 restart. A crack spreads
-    over the right half; the frozen picture corrupts into random characters and colors
-    while it fades to black (T10b, ~4 s at 15 fps, capped cells per frame); a large clock
+    over the right half; dark grey and black blotches spread over the frozen picture
+    until it is black (T10c, ~4 s at 15 fps, capped cells per frame); a large clock
     steps back hour by hour (hour_steps); then the date if there is one; then black,
     as after death().
   - during a fight the status box shows the Combat stats panel (ui.scene_pane), with
@@ -61,6 +61,7 @@ Step 4 (T10):
 
 from __future__ import annotations
 
+import math
 import os
 import random
 import time
@@ -92,19 +93,19 @@ DATE_HOLD = 1.5
 CRACK_COLOR = (250, 250, 250)
 CLOCK_COLOR = TEXT
 
-# day_reset corruption phase (T10b), between the crack and the clock
-CORRUPT_SECONDS = 4.0    # the whole phase
-CORRUPT_ALL = 2.8        # by now every cell has been corrupted (a few at first, then faster)
-CORRUPT_DARK = 3.4       # the fade reaches black here; the rest settles the last cells
-CORRUPT_MAX = 5.5        # never longer than this, however big the window
-CORRUPT_FPS = 15
-CORRUPT_CAP = 500        # cells changed per frame (measured: a frame stays under ~19 KB)
-CORRUPT_BLACK_CAP = 2400 # cells turned black per frame, in reading order (~1 byte each)
-CORRUPT_FLICKER = 0.25   # share of the cap spent re-randomizing corrupted cells
-CORRUPT_LEVELS = (1.0, 0.7, 0.45, 0.25, 0.1, 0.0)    # brightness steps of the fade
-CORRUPT_HUES = ((235, 70, 70), (80, 220, 100), (80, 150, 255), (255, 160, 40),
-                (200, 90, 255), (80, 230, 230), (235, 235, 235))
-CORRUPT_CHARS = "▓▒░█#@%&*+=~?!/\\|<>{}[]$0123456789"
+# day_reset blotch phase (T10c), between the crack and the clock
+BLOTCH_SECONDS = 4.0     # the whole phase (it ends once every cell is black after this)
+BLOTCH_SEEDS = 28        # how many blotches; they start few and far between, then faster
+BLOTCH_SEEDS_UNTIL = 3.0 # the last blotch starts here
+BLOTCH_SEED_CURVE = 0.4  # start of blotch k: SEEDS_UNTIL * (k / SEEDS) ** CURVE (< 1: more later)
+BLOTCH_GROW = 4.5        # a blotch growing this long would cover the whole right half
+BLOTCH_POWER = 2.0       # growth speeds up (radius ~ age ** POWER)
+BLOTCH_BLACK_BY = 3.4    # every cell has started to darken by now
+BLOTCH_JITTER = 0.08     # ragged edges: each cell darkens up to this much later
+BLOTCH_STEPS = ((0.0, (58, 58, 58)), (0.15, (32, 32, 32)), (0.35, (0, 0, 0)))  # age -> color
+BLOTCH_MAX = 5.5         # never longer than this
+BLOTCH_FPS = 15
+BLOTCH_CAP = 2400        # cells changed per frame, in reading order (runs of one grey: ~1 byte each)
 _BLACK = (0, 0, 0)
 
 
@@ -298,30 +299,58 @@ class _CrackLayer:
             term.put(r.x + x, r.y + y, ch, CRACK_COLOR, (0, 0, 0), bold=True)
 
 
-def _scale(c, f: float):
-    return (int(c[0] * f + 0.5), int(c[1] * f + 0.5), int(c[2] * f + 0.5))
+def blotch_times(w: int, h: int, seed: int = 0) -> list[float]:
+    """When each cell of a w x h area (row by row) starts to darken: the moment the
+    nearest growing blotch reaches it. Blotches start one by one (few at first, then
+    faster), grow faster as they age, and have lumpy edges (each its own wobble
+    around its center), so the dark spreads in clusters, not scattered cells. Every
+    cell starts by BLOTCH_BLACK_BY. Uses its own Random, never the game's."""
+    rng = random.Random(seed)
+    n = w * h
+    if n <= 0:
+        return []
+    full = math.hypot(w / 2, h) or 1.0          # columns count half: cells are tall
+    seeds = []
+    for k in range(BLOTCH_SEEDS):
+        start = BLOTCH_SEEDS_UNTIL * (k / max(1, BLOTCH_SEEDS - 1)) ** BLOTCH_SEED_CURVE
+        seeds.append((rng.uniform(0, w - 1), rng.uniform(0, h - 1), start,
+                      rng.uniform(0.7, 1.3),                            # size
+                      rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)))
+    inv = 1 / BLOTCH_POWER
+    times = [BLOTCH_BLACK_BY] * n
+    for sx, sy, start, size, p1, p2 in seeds:
+        for y in range(h):
+            dy = y - sy
+            row = y * w
+            for x in range(w):
+                dx = (x - sx) / 2
+                d = math.hypot(dx, dy)
+                ang = math.atan2(dy, dx)
+                reach = size * (1 + 0.28 * math.sin(3 * ang + p1) + 0.18 * math.sin(5 * ang + p2))
+                t = start + BLOTCH_GROW * (d / (full * reach)) ** inv
+                if t < times[row + x]:
+                    times[row + x] = t
+    return [min(BLOTCH_BLACK_BY, t + rng.random() * BLOTCH_JITTER) for t in times]
 
 
-# the small fixed palette: every hue at every brightness step
-CORRUPT_PALETTE = {lvl: tuple(_scale(h, lvl) for h in CORRUPT_HUES) for lvl in CORRUPT_LEVELS}
+def blotch_color(age: float):
+    """The color of a cell `age` seconds after it started to darken (None: not yet)."""
+    color = None
+    for at, c in BLOTCH_STEPS:
+        if age >= at:
+            color = c
+    return color
 
 
-def corrupt_level(t: float) -> float:
-    """The fade's brightness step at t seconds into the phase (1.0 ... 0.0 at CORRUPT_DARK)."""
-    b = max(0.0, 1.0 - t / CORRUPT_DARK) if CORRUPT_DARK > 0 else 0.0
-    return min(CORRUPT_LEVELS, key=lambda lvl: abs(lvl - b))
-
-
-class _CorruptionLayer:
-    """day_reset (T10b): the frozen right half breaks up. Each cell has a moment
-    (cubic, so a few at first, then faster) after which it shows random characters
-    in random colors from CORRUPT_PALETTE; meanwhile everything steps down through
-    CORRUPT_LEVELS to black. Each call is one frame and changes at most CORRUPT_CAP
-    cells (CORRUPT_BLACK_CAP for cells going black, in reading order, which cost about
-    a byte each), so a frame stays small. Drawn as ui._right_layer(term, rect, now)."""
+class _BlotchLayer:
+    """day_reset (T10c): dark blotches spread over the frozen right half. Each cell
+    goes light grey at its moment (blotch_times), then darker grey, then black, so
+    each blotch has a grey rim and a black middle. Each call is one frame and changes
+    at most BLOTCH_CAP cells, in reading order, so changes come in runs of one color
+    and a frame stays small. Drawn as ui._right_layer(term, rect, now)."""
 
     def __init__(self, picture, rect, seed: int = 0) -> None:
-        self.rng = random.Random(seed)
+        self.seed = seed
         self.t0 = None
         self.done = False
         self._setup(picture, rect)
@@ -330,74 +359,39 @@ class _CorruptionLayer:
         self.rect = rect
         n = rect.w * rect.h
         self.original = list(picture) if picture is not None else [(" ", TEXT, _BLACK, 0)] * n
-        self.shown = list(self.original)                   # what is on screen now
-        self.level = [1.0] * n                             # brightness each cell was drawn at
-        self.corrupt = [False] * n
-        # cells in a random order; the k-th corrupts at CORRUPT_ALL * (k / n) ** (1/3),
-        # so by time t a share (t / CORRUPT_ALL) ** 3 of them has: few at first, then fast
-        self.queue = list(range(n))
-        self.rng.shuffle(self.queue)
-        self.when = [CORRUPT_ALL * (k / max(1, n - 1)) ** (1 / 3) for k in range(n)]
-        self.next = 0                                      # next rank in queue to corrupt
-        self.corrupted: list[int] = []
+        self.times = blotch_times(rect.w, rect.h, self.seed)
+        self.step_of = [-1] * n                  # index into BLOTCH_STEPS shown, -1 = the picture
 
-    def _random_cell(self, lvl: float):
-        rng = self.rng
-        pal = CORRUPT_PALETTE[lvl]
-        fg = rng.choice(pal)
-        bg = rng.choice(pal) if rng.random() < 0.3 else _BLACK
-        return (rng.choice(CORRUPT_CHARS), fg, bg, 0)
-
-    def _dimmed(self, i: int, lvl: float):
-        ch, fg, bg, attrs = self.original[i]
-        return (ch, _scale(fg, lvl), _scale(bg, lvl), attrs)
+    def target(self, i: int, t: float) -> int:
+        age = t - self.times[i]
+        k = -1
+        for j, (at, _c) in enumerate(BLOTCH_STEPS):
+            if age >= at:
+                k = j
+        return k
 
     def step(self, t: float) -> int:
         """Advance to t seconds into the phase; returns how many cells changed."""
-        n = len(self.shown)
-        lvl = corrupt_level(t)
+        last = len(BLOTCH_STEPS) - 1
         changed = 0
-        if lvl == 0.0:
-            black = (" ", TEXT, _BLACK, 0)
-            for i in range(n):
-                if changed >= CORRUPT_BLACK_CAP:
-                    break
-                if self.shown[i][0] != " " or self.shown[i][2] != _BLACK:
-                    self.shown[i] = black
+        all_black = True
+        for i in range(len(self.step_of)):
+            k = self.target(i, t)
+            if k > self.step_of[i]:
+                if changed < BLOTCH_CAP:
+                    self.step_of[i] = k
                     changed += 1
-                self.level[i] = 0.0
-            settled = changed == 0 or all(c[0] == " " and c[2] == _BLACK for c in self.shown)
-            if t >= CORRUPT_SECONDS and settled:
-                self.done = True
-            return changed
-        budget = CORRUPT_CAP
-        # 1. cells whose moment has come (at most most of the budget)
-        new_cap = int(budget * (1 - CORRUPT_FLICKER)) if self.corrupted else budget
-        while self.next < n and changed < new_cap and self.when[self.next] <= t:
-            i = self.queue[self.next]
-            self.next += 1
-            self.corrupt[i] = True
-            self.corrupted.append(i)
-            self.shown[i] = self._random_cell(lvl)
-            self.level[i] = lvl
-            changed += 1
-        # 2. the fade: cells still drawn at an older brightness step
-        if changed < budget:
-            for i in self.rng.sample(range(n), min(n, budget * 3)):
-                if changed >= budget:
-                    break
-                if self.level[i] != lvl:
-                    self.shown[i] = self._random_cell(lvl) if self.corrupt[i] else self._dimmed(i, lvl)
-                    self.level[i] = lvl
-                    changed += 1
-        # 3. flicker: corrupted cells change again
-        flicker = min(budget - changed, len(self.corrupted))
-        for i in self.rng.sample(self.corrupted, flicker) if flicker > 0 else ():
-            self.shown[i] = self._random_cell(lvl)
-            changed += 1
-        if t >= CORRUPT_MAX:
+            if self.step_of[i] != last:
+                all_black = False
+        if (t >= BLOTCH_SECONDS and all_black) or t >= BLOTCH_MAX:
             self.done = True
         return changed
+
+    def cell(self, i: int):
+        k = self.step_of[i]
+        if k < 0:
+            return self.original[i]
+        return (" ", TEXT, BLOTCH_STEPS[k][1], 0)
 
     def __call__(self, term, rect, now: float) -> None:
         if self.t0 is None:
@@ -406,7 +400,8 @@ class _CorruptionLayer:
             self._setup(None, rect)
         self.step(now - self.t0)
         r, w = self.rect, self.rect.w
-        for k, (ch, fg, bg, attrs) in enumerate(self.shown):
+        for k in range(len(self.step_of)):
+            ch, fg, bg, attrs = self.cell(k)
             y, x = divmod(k, w)
             term.put(r.x + x, r.y + y, ch, fg, bg, bold=bool(attrs & 1), italic=bool(attrs & 2))
 
@@ -834,10 +829,10 @@ class TerminalUI(GameUI):
             if not self._dark:
                 crack = _CrackLayer(self, seed=self._resets)
                 self.wait(CRACK_GROW + CRACK_HOLD, [crack])
-                # 2. the picture freezes and corrupts while it fades to black
-                corrupt = _CorruptionLayer(self._capture_right(), self._right(), seed=self._resets)
-                self._right_layer = corrupt
-                self.run(_UntilDone(corrupt), discard_input=True, fps=CORRUPT_FPS)
+                # 2. the picture freezes; dark blotches spread over it until it is black
+                blotches = _BlotchLayer(self._capture_right(), self._right(), seed=self._resets)
+                self._right_layer = blotches
+                self.run(_UntilDone(blotches), discard_input=True, fps=BLOTCH_FPS)
             menus.discard_open(self)
             self._dark = False
             # 3. the clock runs back from black, slowly at first

@@ -30,6 +30,7 @@ class FakeUI:
         self.now = 1000.0
         self.inputs = []          # list of (seconds into the next run, event)
         self.runs = []            # (view, seconds it ran)
+        self.frame_hook = None    # called as hook(seconds into the run) after each draw
 
     def run(self, view):
         t0 = self.now
@@ -41,6 +42,8 @@ class FakeUI:
                 break
             self.term.clear()
             view.draw(self.term, self.layout.overlay, self.now)
+            if self.frame_hook is not None:
+                self.frame_hook(self.now - t0)
             while pending and pending[0][0] <= self.now - t0:
                 view.on_event(pending.pop(0)[1])
                 if view.done:
@@ -392,6 +395,107 @@ class TestFlow(unittest.TestCase):
         self.assertLessEqual(abs((x + len("You defeated the wolf!") / 2) - (rect.x + rect.w / 2)), 1)
         self.assertLessEqual(abs(y - (rect.y + rect.h // 2)), 1)
         self.assertIsNone(self.ui.find("Attack"))     # box cleared: no buttons
+
+
+# ---------------------------------------------------------------------------------------
+# T10c: the attacker slides over, the hit lands at the far point, it slides back
+# ---------------------------------------------------------------------------------------
+class TestAttackSlide(unittest.TestCase):
+    def setUp(self):
+        self.ui = FakeUI()
+        cv.begin(self.ui, "wolf", 7, 7, 20, 20)
+        self.lay = cv.layout_for(self.ui.layout.overlay)
+
+    def symbol_x(self, ch):
+        row = self.ui.row(self.lay.symbol_y)
+        return row.find(ch)
+
+    def record(self, who, kind, amount, hp, target_ch):
+        """Run one event; per frame: (t, @ x, enemy x, target symbol color, row text)."""
+        frames = []
+
+        def hook(t):
+            y = self.lay.symbol_y
+            tx = self.symbol_x(target_ch)
+            frames.append((t, self.symbol_x("@"), self.symbol_x("W"),
+                           self.ui.term.get(tx, y)[1] if tx >= 0 else None, self.ui.row(y),
+                           self.ui.row(self.lay.bar_y)))
+        self.ui.frame_hook = hook
+        cv.event(self.ui, who, kind, amount, hp)
+        self.ui.frame_hook = None
+        return frames
+
+    def test_slide_fraction(self):
+        st = cv.CombatState("wolf", 7, 7, 20, 20)
+        st.slide = ("player", 10.0)
+        self.assertEqual(cv.slide_fraction(st, "player", 10.0), 0.0)
+        self.assertAlmostEqual(cv.slide_fraction(st, "player", 10.0 + cv.SLIDE_OUT - 1e-9), 1.0, 3)
+        self.assertGreater(cv.slide_fraction(st, "player", 10.05), 0.5)      # quick out
+        self.assertEqual(cv.slide_fraction(st, "player", 10.0 + cv.SLIDE_OUT + cv.SLIDE_BACK), 0.0)
+        self.assertEqual(cv.slide_fraction(st, "enemy", 10.1), 0.0)          # only the attacker
+        self.assertAlmostEqual(cv.SLIDE_OUT, 0.15)
+        self.assertAlmostEqual(cv.SLIDE_BACK, 0.15)
+
+    def test_player_attack_slides_right_and_hit_lands_at_the_far_point(self):
+        home_p, home_e = self.symbol_x("@"), self.symbol_x("W")
+        bar_row = self.ui.row(self.lay.bar_y)
+        enemy_bar = bar_row.rfind("█", 0, bar_row.rfind("7/7"))      # the enemy bar's right end
+        enemy_bar_start = bar_row.rfind(" ", 0, enemy_bar) + 1
+        frames = self.record("enemy", "damage", 3, 4, "W")
+        far = max(f[1] for f in frames)
+        self.assertEqual(far, enemy_bar_start)                       # where the enemy's bar starts
+        self.assertGreater(far - home_p, (home_e - home_p) / 2)     # a bit over halfway
+        t_far = min(f[0] for f in frames if f[1] == far)
+        self.assertAlmostEqual(t_far, cv.SLIDE_OUT, delta=0.05)
+        self.assertEqual(frames[-1][1], home_p)                      # back home
+        self.assertTrue(all(f[2] == home_e for f in frames))         # the enemy stays put
+        before = [f for f in frames if f[0] < cv.SLIDE_OUT - 0.02]
+        after = [f for f in frames if cv.SLIDE_OUT + 0.02 < f[0] < cv.SLIDE_OUT + 0.3]
+        self.assertTrue(before and after)
+        self.assertNotIn(BAD, [f[3] for f in before])                # no flash yet
+        self.assertTrue(all("-3" not in f[4] for f in before))       # no "-3" yet
+        self.assertTrue(all("7/7" in f[5] for f in before))          # HP number not yet changed
+        self.assertIn(BAD, [f[3] for f in after])                    # the hit lands
+        self.assertTrue(any("4/7" in f[5] for f in after))
+
+    def test_whole_event_takes_about_0_7_seconds(self):
+        cv.event(self.ui, "enemy", "damage", 2, 5)
+        _, secs = self.ui.runs[-1]
+        self.assertAlmostEqual(secs, cv.SLIDE_OUT + cv.EVENT_SECONDS, delta=0.05)
+        self.assertAlmostEqual(secs, 0.7, delta=0.06)
+
+    def test_enemy_attack_slides_left(self):
+        home_p, home_e = self.symbol_x("@"), self.symbol_x("W")
+        frames = self.record("player", "damage", 2, 18, "@")
+        nearest = min(f[2] for f in frames)
+        self.assertLess(nearest, home_e)
+        self.assertGreater(home_e - nearest, (home_e - home_p) / 2)  # a bit over halfway
+        self.assertGreater(nearest, home_p)                          # never onto the player
+        self.assertTrue(all(f[1] == home_p for f in frames))         # the player stays put
+        self.assertEqual(frames[-1][2], home_e)
+        before = [f for f in frames if f[0] < cv.SLIDE_OUT - 0.02]
+        self.assertNotIn(BAD, [f[3] for f in before])
+        self.assertIn(BAD, [f[3] for f in frames])
+
+    def test_distances_match_both_ways(self):
+        home_p, home_e = self.symbol_x("@"), self.symbol_x("W")
+        p = self.record("enemy", "damage", 1, 6, "W")
+        e = self.record("player", "damage", 1, 19, "@")
+        self.assertEqual(max(f[1] for f in p) - home_p, home_e - min(f[2] for f in e))
+
+    def test_blocked_also_slides_and_shows_blocked_at_the_far_point(self):
+        frames = self.record("enemy", "blocked", 0, 7, "W")
+        self.assertGreater(max(f[1] for f in frames), frames[0][1])
+        before = [f for f in frames if f[0] < cv.SLIDE_OUT - 0.02]
+        self.assertTrue(all("blocked" not in f[4] for f in before))
+        self.assertTrue(any("blocked" in f[4] for f in frames))
+
+    def test_heal_and_modes_do_not_slide(self):
+        home_p, home_e = self.symbol_x("@"), self.symbol_x("W")
+        for who, kind in (("player", "heal"), ("enemy", "heal"), ("player", "focus_on"),
+                          ("enemy", "block_on")):
+            frames = self.record(who, kind, 2, None, "@")
+            self.assertTrue(all(f[1] == home_p and f[2] == home_e for f in frames), kind)
 
 
 if __name__ == "__main__":

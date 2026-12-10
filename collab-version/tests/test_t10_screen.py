@@ -50,11 +50,11 @@ FAKE_STATS = {
              {"slot": "Armor", "name": "Magic Tunic", "effect": "5 armor, heal 5"}],
 }
 FAKE_TEMPLATES = {
-    "attack": "Attack - damage the enemy [{attack}]",
+    "attack": "Attack - deal damage [{attack}]",
     "block": "Block - block damage [{block}]",
     "heal": "Heal - recover health [{heal}]",
     "focus": "Focus - increase damage for one turn [+{focus}]",
-    "run": "Run - escape the battle; doesn't always work",
+    "run": "Run - try to escape the battle",
 }
 
 
@@ -437,14 +437,14 @@ class TestDayReset(UITest):
             crack_frames.append(now)
             real_call(layer, term, now)
 
-        self.corrupt_frames = []          # bytes sent by each frame of the corruption phase
+        self.blotch_frames = []          # bytes sent by each frame of the blotch phase
         real_flush = self.term.flush
 
         def flush():
             before = len(self.out.getvalue())
             real_flush()
-            if isinstance(self.ui._right_layer, tui._CorruptionLayer):
-                self.corrupt_frames.append(len(self.out.getvalue()) - before)
+            if isinstance(self.ui._right_layer, tui._BlotchLayer):
+                self.blotch_frames.append(len(self.out.getvalue()) - before)
         self.term.flush = flush
         with mock.patch.object(tui, "draw_big_text", record), \
                 mock.patch.object(tui._CrackLayer, "__call__", crack_call):
@@ -464,24 +464,24 @@ class TestDayReset(UITest):
         self.assertTrue(any(f.get(right) == 0.0 for f in self.frames))
         self.assertTrue(self.ui._dark)
         self.assertIsNone(self.ui._right_layer)
-        self.assertGreater(len(self.corrupt_frames), 5)          # the corruption phase ran
+        self.assertGreater(len(self.blotch_frames), 5)          # the blotch phase ran
 
     def test_phases_without_a_date(self):
         shown, crack = self.run_reset(None)
         times, _ = hour_steps("12:00 AM", "6:00 AM")
         self.assertEqual(shown, times)
         self.assertGreater(len(crack), 5)
-        self.assertGreater(len(self.corrupt_frames), 5)
+        self.assertGreater(len(self.blotch_frames), 5)
 
-    def test_corruption_comes_between_crack_and_clock_and_ends_black(self):
+    def test_blotches_come_between_crack_and_clock_and_end_black(self):
         order = []
-        real_corrupt = tui._CorruptionLayer.__call__
+        real_corrupt = tui._BlotchLayer.__call__
         real_crack = tui._CrackLayer.__call__
         real_big = tui.draw_big_text
         right_at_clock = []
 
         def corrupt(layer, term, rect, now):
-            order.append("corrupt")
+            order.append("blotches")
             real_corrupt(layer, term, rect, now)
 
         def crack(layer, term, now):
@@ -490,28 +490,29 @@ class TestDayReset(UITest):
 
         def big(term, rect, text, fg=None):
             if not right_at_clock:
-                # the first clock frame: the corruption left every cell black
-                right_at_clock.append(self.last_corrupt.shown)
+                # the first clock frame: the blotches left every cell black
+                last = self.last_corrupt
+                right_at_clock.append([last.cell(i) for i in range(len(last.step_of))])
             order.append("clock")
             real_big(term, rect, text, fg)
 
-        real_init = tui._CorruptionLayer.__init__
+        real_init = tui._BlotchLayer.__init__
 
         def init(layer, *a, **k):
             real_init(layer, *a, **k)
             self.last_corrupt = layer
 
-        with mock.patch.object(tui._CorruptionLayer, "__call__", corrupt), \
-                mock.patch.object(tui._CorruptionLayer, "__init__", init), \
+        with mock.patch.object(tui._BlotchLayer, "__call__", corrupt), \
+                mock.patch.object(tui._BlotchLayer, "__init__", init), \
                 mock.patch.object(tui._CrackLayer, "__call__", crack), \
                 mock.patch.object(tui, "draw_big_text", big):
             self.ui.day_reset("12:00 AM", "6:00 AM", None)
         phases = [p for i, p in enumerate(order) if i == 0 or order[i - 1] != p]
-        self.assertEqual(phases, ["crack", "corrupt", "clock"])
+        self.assertEqual(phases, ["crack", "blotches", "clock"])
         self.assertTrue(self.last_corrupt.done)
         self.assertTrue(all(c[0] == " " and c[2] == (0, 0, 0) for c in right_at_clock[0]))
 
-    def test_corruption_runs_at_15_fps(self):
+    def test_blotches_run_at_15_fps(self):
         seen = []
         real_run = self.ui.run
 
@@ -521,10 +522,10 @@ class TestDayReset(UITest):
 
         with mock.patch.object(self.ui, "run", run):
             self.ui.day_reset("12:00 AM", "6:00 AM", None)
-        self.assertIn(("_UntilDone", True, tui.CORRUPT_FPS), seen)
-        self.assertEqual(tui.CORRUPT_FPS, 15)
+        self.assertIn(("_UntilDone", True, tui.BLOTCH_FPS), seen)
+        self.assertEqual(tui.BLOTCH_FPS, 15)
 
-    def test_corruption_frames_stay_under_25_kb(self):
+    def test_blotch_frames_stay_under_25_kb(self):
         from ui import menus
 
         class Box:
@@ -537,8 +538,8 @@ class TestDayReset(UITest):
             self.ui.set_scene("volcano")
             menus.set_open(self.ui, Box())
             self.run_reset(None)
-            self.assertGreater(len(self.corrupt_frames), 5, (cols, rows))
-            self.assertLess(max(self.corrupt_frames), 25_000, (cols, rows))
+            self.assertGreater(len(self.blotch_frames), 5, (cols, rows))
+            self.assertLess(max(self.blotch_frames), 25_000, (cols, rows))
 
     def test_leaves_no_dim_behind_once_the_scene_is_set(self):
         self.run_reset("3/14/22")
@@ -605,7 +606,7 @@ class TestCombatHelpAndPanel(UITest):
     def test_hover_text_and_panel_from_the_stats(self):
         self.ui.combat_begin("wolf", 7, 7, 20, 20)
         tips = self.tooltips()
-        self.assertEqual(tips["attack"], "Attack - damage the enemy [8]")
+        self.assertEqual(tips["attack"], "Attack - deal damage [8]")
         self.assertEqual(tips["focus"], "Focus - increase damage for one turn [+5]")
         self.assertEqual(tips["heal"], "Heal - recover health [5]")
         text = self.panel_text()
@@ -618,7 +619,7 @@ class TestCombatHelpAndPanel(UITest):
     def test_focus_shows_in_both_and_goes_away(self):
         self.ui.combat_begin("wolf", 7, 7, 20, 20)
         self.ui.combat_event("player", "focus_on", 5)
-        self.assertEqual(self.tooltips()["attack"], "Attack - damage the enemy [13]")
+        self.assertEqual(self.tooltips()["attack"], "Attack - deal damage [13]")
         self.ui._render()
         self.assertIn("Attack 13  Block 2", self.panel_text())
         st = self.ui.layout.status
@@ -626,7 +627,7 @@ class TestCombatHelpAndPanel(UITest):
         x = st.x + self.text(Rect(st.x, y, st.w, 1)).index("13")
         self.assertEqual(self.term.get(x, y)[1], BAD)            # T10b: Attack is always red
         self.ui.combat_event("player", "focus_off")
-        self.assertEqual(self.tooltips()["attack"], "Attack - damage the enemy [8]")
+        self.assertEqual(self.tooltips()["attack"], "Attack - deal damage [8]")
         self.ui._render()
         self.assertIn("Attack 8  Block 2", self.panel_text())
 
@@ -636,7 +637,7 @@ class TestCombatHelpAndPanel(UITest):
         group.hover = 0
         self.ui._render()
         box = self.ui.overlay_rect()
-        self.assertIn("Attack - damage the enemy [8]", self.text(box).replace("\n", " "))
+        self.assertIn("Attack - deal damage [8]", self.text(box).replace("\n", " "))
         group.hover = None
 
     def test_panel_goes_back_to_status_with_flashes(self):
@@ -689,12 +690,12 @@ class TestCombatFallbacks(UITest):
             game.mechanics.COMBAT_HELP = {k: "something else" for k in FAKE_TEMPLATES}
             self.ui.combat_begin("wolf", 7, 7, 20, 20)
             tips = [b.tooltip for b in combat_view._state.group.buttons[:4]]
-            self.assertEqual(tips, ["Attack - damage the enemy [8]", "Block - block damage [2]",
+            self.assertEqual(tips, ["Attack - deal damage [8]", "Block - block damage [2]",
                                     "Heal - recover health [5]",
                                     "Focus - increase damage for one turn [+5]"])
             self.ui.combat_event("player", "focus_on", 5)
             self.assertEqual(combat_view._state.group.buttons[0].tooltip,
-                             "Attack - damage the enemy [13]")
+                             "Attack - deal damage [13]")
             for tip in tips:
                 for name in ("Magic", "Spear", "Tunic", "Shield"):
                     self.assertNotIn(name, tip)
@@ -708,7 +709,7 @@ class TestCombatFallbacks(UITest):
             game.mechanics.__dict__.pop("format_combat_help", None)
             self.ui.combat_begin("wolf", 7, 7, 20, 20)
             self.assertEqual(combat_view._state.group.buttons[0].tooltip,
-                             "Attack - damage the enemy [0.5]")
+                             "Attack - deal damage [0.5]")
             self.assertIn("Weapon: None - 0.5 attack", self.text(self.ui.layout.status))
             self.send(b"\r")
             self.ui.combat_end("win", "won")
@@ -750,7 +751,7 @@ class TestColoredValues(UITest):
             self.assertEqual(around[0], TEXT)
         group.hover = 4                                           # Run: no number, no color
         self.ui._render()
-        colors, _ = self.colored(Rect(box.x, box.bottom - 4, box.w, 3), "Run - escape")
+        colors, _ = self.colored(Rect(box.x, box.bottom - 4, box.w, 3), "Run - try to escape")
         self.assertEqual(set(colors), {TEXT})
         group.hover = None
 
@@ -802,67 +803,101 @@ class TestColoredTooltip(unittest.TestCase):
         self.assertNotIn(BAD, [term.get(x, 2)[1] for x in range(14)])
 
 
-class TestCorruptionLayer(unittest.TestCase):
-    """The corruption phase on its own, one step per frame at 15 fps."""
+class TestBlotchLayer(unittest.TestCase):
+    """The blotch phase on its own (T10c), one step per frame at 15 fps."""
 
     def picture(self, w, h):
         return [("x", (200, 180, 90), (10, 20, 30), 0)] * (w * h)
 
-    def run_frames(self, w=40, h=20, fps=15):
-        layer = tui._CorruptionLayer(self.picture(w, h), Rect(0, 0, w, h), seed=4)
-        log = []                      # (t, cells changed, share corrupted)
+    def run_frames(self, w=59, h=34, fps=15):
+        layer = tui._BlotchLayer(self.picture(w, h), Rect(0, 0, w, h), seed=4)
+        log = []                      # (t, cells changed, share darkened, share black)
+        last = len(tui.BLOTCH_STEPS) - 1
         k = 0
         while not layer.done and k < 400:
             t = k / fps
             changed = layer.step(t)
-            log.append((t, changed, sum(layer.corrupt) / (w * h)))
+            log.append((t, changed, sum(s >= 0 for s in layer.step_of) / (w * h),
+                        sum(s == last for s in layer.step_of) / (w * h)))
             k += 1
         return layer, log
 
-    def test_few_at_first_then_faster_then_all(self):
-        layer, log = self.run_frames()
-        share = {round(t, 2): s for t, _, s in log}
-        self.assertLess(share[0.4], 0.05)
-        self.assertGreater(share[2.0] - share[1.6], share[0.8] - share[0.4])   # speeding up
-        t_all = next(t for t, _, s in log if s == 1.0)
-        self.assertLessEqual(t_all, tui.CORRUPT_ALL + 0.2)
+    def share_at(self, log, t, col=2):
+        return next(row[col] for row in log if row[0] >= t - 1e-9)
 
-    def test_ends_black_in_about_four_seconds(self):
+    def test_few_and_slow_at_first_then_faster(self):
+        _, log = self.run_frames()
+        self.assertLess(self.share_at(log, 1.0), 0.06)
+        gains = [self.share_at(log, t + 0.5) - self.share_at(log, t) for t in (0.5, 1.0, 1.5, 2.0)]
+        self.assertEqual(gains, sorted(gains))                         # speeding up
+        self.assertGreater(self.share_at(log, 3.0), 0.85)
+
+    def test_ends_all_black_in_about_four_seconds(self):
         layer, log = self.run_frames()
         self.assertTrue(layer.done)
-        self.assertTrue(3.0 <= log[-1][0] <= 5.0, log[-1][0])
-        self.assertTrue(all(c[0] == " " and c[2] == (0, 0, 0) for c in layer.shown))
+        self.assertTrue(3.5 <= log[-1][0] <= 5.0, log[-1][0])
+        self.assertTrue(all(c == (" ", TEXT, (0, 0, 0), 0) for c in map(layer.cell, range(59 * 34))))
+
+    def test_only_greys_and_black(self):
+        for _, color in tui.BLOTCH_STEPS:
+            self.assertEqual(len(set(color)), 1, color)              # r == g == b
+            self.assertLessEqual(color[0], 80)                       # dark
+        self.assertEqual(tui.BLOTCH_STEPS[-1][1], (0, 0, 0))
+        layer = tui._BlotchLayer(self.picture(30, 10), Rect(0, 0, 30, 10), seed=1)
+        allowed = {c for _, c in tui.BLOTCH_STEPS}
+        for k in range(70):
+            layer.step(k / 15)
+            for i in range(300):
+                if layer.step_of[i] >= 0:
+                    ch, _fg, bg, _a = layer.cell(i)
+                    self.assertEqual(ch, " ")
+                    self.assertIn(bg, allowed)
+
+    def test_dark_cells_come_in_clusters(self):
+        """Darkened cells touch other darkened cells: patches, not scattered dots."""
+        w, h = 59, 34
+        layer = tui._BlotchLayer(self.picture(w, h), Rect(0, 0, w, h), seed=2)
+        for k in range(31):                              # up to t = 2.0 s
+            layer.step(k / 15)
+        dark = {(i % w, i // w) for i, s in enumerate(layer.step_of) if s >= 0}
+        self.assertGreater(len(dark), 50)
+        lonely = [c for c in dark
+                  if not any((c[0] + dx, c[1] + dy) in dark
+                             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+        self.assertLess(len(lonely) / len(dark), 0.05)
+        # and there is more than one patch: blotches start in different places
+        self.assertGreater(len({(x // 15, y // 9) for x, y in dark}), 2)
+
+    def test_rim_is_grey_and_middle_is_black(self):
+        w, h = 59, 34
+        layer = tui._BlotchLayer(self.picture(w, h), Rect(0, 0, w, h), seed=2)
+        for k in range(34):
+            layer.step(k / 15)
+        steps = set(layer.step_of)
+        self.assertTrue({0, 1, 2} <= steps)            # grey rims and black middles at once
 
     def test_cells_changed_per_frame_are_capped(self):
-        layer, log = self.run_frames(w=118, h=45)
-        for t, changed, _ in log:
-            cap = tui.CORRUPT_BLACK_CAP if tui.corrupt_level(t) == 0.0 else tui.CORRUPT_CAP
-            self.assertLessEqual(changed, cap, t)
+        layer, log = self.run_frames(w=118, h=60)
+        self.assertTrue(all(changed <= tui.BLOTCH_CAP for _, changed, _, _ in log))
 
-    def test_colors_come_from_the_small_palette(self):
-        layer = tui._CorruptionLayer(self.picture(30, 10), Rect(0, 0, 30, 10), seed=1)
-        allowed = {c for pal in tui.CORRUPT_PALETTE.values() for c in pal} | {(0, 0, 0)}
-        self.assertLessEqual(len(allowed), 48)
-        for k in range(45):
-            layer.step(k / 15)
-            for i, c in enumerate(layer.shown):
-                if layer.corrupt[i]:
-                    self.assertIn(c[1], allowed)
-                    self.assertIn(c[2], allowed)
-
-    def test_fade_steps_down_to_black(self):
-        levels = [tui.corrupt_level(k / 15) for k in range(70)]
-        self.assertEqual(levels[0], 1.0)
-        self.assertEqual(levels, sorted(levels, reverse=True))
-        self.assertEqual(tui.corrupt_level(tui.CORRUPT_DARK), 0.0)
+    def test_times_are_deterministic_and_bounded(self):
+        a = tui.blotch_times(40, 20, seed=3)
+        self.assertEqual(a, tui.blotch_times(40, 20, seed=3))
+        self.assertTrue(all(0 <= t <= tui.BLOTCH_BLACK_BY for t in a))
+        import random
+        random.seed(5)
+        x = random.random()
+        random.seed(5)
+        tui.blotch_times(40, 20, seed=3)
+        self.assertEqual(random.random(), x)            # never touches the game's random
 
     def test_resize_mid_phase_carries_on(self):
-        layer = tui._CorruptionLayer(self.picture(30, 10), Rect(0, 0, 30, 10), seed=1)
+        layer = tui._BlotchLayer(self.picture(30, 10), Rect(0, 0, 30, 10), seed=1)
         term = Terminal(80, 30, out=io.BytesIO())
         for k in range(10):
             layer(term, Rect(0, 0, 30, 10), k / 15)
         layer(term, Rect(0, 0, 50, 20), 10 / 15)
-        self.assertEqual(len(layer.shown), 50 * 20)
+        self.assertEqual(len(layer.step_of), 50 * 20)
         k = 11
         while not layer.done and k < 400:
             layer(term, Rect(0, 0, 50, 20), k / 15)
@@ -871,11 +906,11 @@ class TestCorruptionLayer(unittest.TestCase):
 
     def test_frozen_picture_is_the_first_frame(self):
         pic = [(ch, (100, 100, 100), (0, 0, 0), 0) for ch in "abcdefghij" * 3]
-        layer = tui._CorruptionLayer(pic, Rect(2, 1, 10, 3), seed=1)
+        layer = tui._BlotchLayer(pic, Rect(2, 1, 10, 3), seed=1)
         term = Terminal(20, 6, out=io.BytesIO())
         layer(term, Rect(2, 1, 10, 3), 0.0)
         shown = "".join(term.get(x, y)[0] for y in range(1, 4) for x in range(2, 12))
-        self.assertGreaterEqual(sum(a == b for a, b in zip(shown, "abcdefghij" * 3)), 29)
+        self.assertEqual(shown, "abcdefghij" * 3)
 
 
 class TestPanelDrawing(unittest.TestCase):
