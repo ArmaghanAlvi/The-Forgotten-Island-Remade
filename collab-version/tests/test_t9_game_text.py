@@ -106,6 +106,26 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(prompts[-1].strip(), main.START_PROMPT)
         self.assertEqual(len(prompts[-1]) - len(prompts[-1].lstrip()), (120 - len(main.START_PROMPT)) // 2)
 
+    def test_mode_prompt_wording_and_both_words_work(self):
+        self.assertEqual(main.MODE_PROMPT, "What mode do you want text display to be: Manual, or Auto")
+        for typed, mode in (("Auto", "auto"), ("manual", "manual"), ("  AUTO ", "auto")):
+            answers = iter([typed, ""])
+            with mock.patch.object(main.os, "system"), \
+                    mock.patch.object(builtins, "input", lambda prompt="": next(answers)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main.title_screen(), mode)
+
+    def test_how_to_play_layout(self):
+        for cols in (120, 160):
+            lines = [l.strip() for l in main.title_lines(cols)]
+            health = lines.index("You can also fish and hunt for food. Keep an eye on the status box "
+                                 "to see the state of your health.")
+            self.assertEqual(lines[health + 1], "")
+            self.assertEqual(lines[health + 2], "Hover over any option to see what it does.")
+            self.assertEqual(lines[health + 3], "In Manual mode, press Enter, Space or click to continue.")
+            self.assertEqual(lines[health + 4], "Good Luck!")
+            self.assertNotIn("your health.", lines)
+
 
 # ---------------------------------------------------------------------------------------
 #                                  Combat numbers
@@ -469,31 +489,26 @@ class EndingSceneTests(unittest.TestCase):
 
     def test_escape(self):
         ui = self.run_ending("escape")
-        self.assertEqual(ui.calls[0], ("set_scene", ("ocean",)))
-        hospital = self.idx(ui, ("set_scene", ("hospital",)))
-        wake = self.idx(ui, ("story", ("When you wake up, you are in a hospital bed, with people standing all around you.", 3)))
-        self.assertEqual(hospital, wake - 1)
-        self.assertLess(self.idx(ui, ("story", ("The kind crew brings you on board and gives you food, water, and a place to rest.", 3))), hospital)
-        on = self.idx(ui, ("ending_mode", (True,)))
+        self.assertEqual(ui.calls[0], ("ending_mode", (True,)))
+        self.assertEqual(ui.calls[1], ("story", ("You drift in the ocean for a while.", 3)))
         self.assertEqual(ui.calls_named("ending_mode"), [(True,)])
-        self.assertLess(self.idx(ui, ("story", ("You are home.", 3))), on)
-        self.assertEqual([c[0] for c in ui.calls[on:on + 4]], ["ending_mode", "clear_story", "log", "banner"])
-        self.assertEqual(ui.calls[on + 3], ("banner", (endings.ESCAPE_ART,)))
+        self.assertEqual(ui.calls_named("set_scene"), [])
+        self.assertIn(("banner", (endings.ESCAPE_ART,)), ui.calls)
         self.assert_gap_after(ui, endings.ESCAPE_ART)
 
     def test_new_beginnings(self):
         ui = self.run_ending("new_beginnings")
-        self.assertEqual(ui.calls[0], ("set_scene", ("village",)))
-        self.assertEqual(ui.calls_named("set_scene"), [("village",)])
-        on = self.idx(ui, ("ending_mode", (True,)))
-        self.assertLess(self.idx(ui, ("story", ("When you die, your only regret is that you never learned about your past.", 3))), on)
-        self.assertEqual([c[0] for c in ui.calls[on:on + 4]], ["ending_mode", "clear_story", "log", "banner"])
-        self.assertEqual(ui.calls[on + 3], ("banner", (endings.NEW_BEGINNINGS_ART,)))
+        self.assertEqual(ui.calls[0], ("ending_mode", (True,)))
+        self.assertEqual(ui.calls[1], ("story", ("You live the rest of your life on the island.", 3)))
+        self.assertEqual(ui.calls_named("ending_mode"), [(True,)])
+        self.assertEqual(ui.calls_named("set_scene"), [])
+        self.assertIn(("banner", (endings.NEW_BEGINNINGS_ART,)), ui.calls)
         self.assert_gap_after(ui, endings.NEW_BEGINNINGS_ART)
 
     def test_insanity(self):
         ui = self.run_ending("insanity")
         self.assertEqual(ui.calls[0], ("ending_mode", (True,)))
+        self.assertEqual(ui.calls_named("ending_mode"), [(True,)])
         self.assertEqual(ui.calls_named("set_scene"), [])
         self.assert_gap_after(ui, endings.INSANITY_ART)
         gap = self.idx(ui, ("banner", ("\n" * 8,)))
@@ -505,9 +520,11 @@ class EndingSceneTests(unittest.TestCase):
             gap = self.idx(ui, ("banner", ("\n" * 8,)))
             self.assertEqual(ui.calls[gap + 1], ("log", ("You have unlocked 1/3 endings!",)))
 
-    def test_hospital_scene_exists(self):
+    def test_hospital_scene_kept_but_unused(self):
         from art.scenes import SCENES
         self.assertIn("hospital", SCENES)
+        for path in (GAME_DIR / "game").glob("*.py"):
+            self.assertNotIn('"hospital"', path.read_text(), path.name)
 
 
 # ---------------------------------------------------------------------------------------

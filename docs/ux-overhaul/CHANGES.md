@@ -27,10 +27,11 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 
 - The title screen is centered in the window: each word of the title art moves as one block, so the letters stay lined up, and each line of text is centered on its own.
 - The title text is updated: "You wake up" (was "You are wake up"), "Keep an eye on the status box to see the state of your health.", "Hover over any option to see what it does." (there's no "help" to type anymore), and a new line: "In Manual mode, press Enter, Space or click to continue."
+- The mode question now reads "What mode do you want text display to be: Manual, or Auto". Typing either word works as before.
 - Auto mode gives each line time to be read: at least 0.9 s plus a little for every character, or the original pause if that is longer, but never more than 8 s.
 - Running out of time at midnight is no longer shown as a death. The world cracks and the clock runs back from 12:00 AM to 6:00 AM, then the date appears. The first time it happens in a playthrough the date isn't shown, because the story reveals it next.
 - If you reach the unfamiliar beach but can't build the raft (no stone ax, or too few vines), the next day starts with a short memory of how close you came. It plays once each time that happens.
-- The Escape ending keeps the picture while you drift at sea, then shows a hospital room when you wake up. New Beginnings keeps the village picture until its ending art. The Insanity ending still has no picture at all.
+- Endings still hide the picture from their first line to the end.
 - Every ending's art is followed by some empty space before the text that comes next.
 - The New Beginnings ending art shows correctly: one row had a missing backslash and had swallowed the row below it since 2022.
 - The game now works out your real combat numbers and gear, so the combat buttons can describe them, for example "Attack - damage the enemy [8]" (the screen side shows them).

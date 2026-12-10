@@ -97,12 +97,11 @@ class EndingTests(unittest.TestCase):
         self.assertIn((True,), ui.calls_named("ending_mode"))
         self.assertIn("You are home.", ui.output)
         self.assertIn("You have unlocked 1/3 endings!", ui.output)
-        # T9: the story part keeps the art; ending_mode(True) comes after it, before the banner
+        # ending_mode(True) comes before the ending's first line, and no art during the ending
+        names = [c[0] for c in ui.calls]
         first_line = ui.calls.index(("story", ("You drift in the ocean for a while.", 3)))
-        self.assertEqual(ui.calls[first_line - 1], ("set_scene", ("ocean",)))
-        on = ui.calls.index(("ending_mode", (True,)))
-        self.assertLess(ui.calls.index(("story", ("You are home.", 3))), on)
-        self.assertLess(on, ui.calls.index(("banner", (endings.ESCAPE_ART,))))
+        self.assertEqual(names[first_line - 1], "ending_mode")
+        self.assertNotIn("set_scene", names[first_line:])
 
     def test_new_beginnings_ending(self):
         ui = RoutePlayer("talk")

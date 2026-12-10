@@ -60,10 +60,10 @@ HOW_TO_PLAY_PROSE = [
   "You make choices depending on the given prompts during story events. However, there are a",
   "lot of other things you need to do to stay alive. There are many things you can do on the",
   "island to help you survive. You can gather resources and craft tools and weapons to help you.",
-  "You can also fish and hunt for food. Keep an eye on the status box to see the state of",
-  "your health.",
+  "You can also fish and hunt for food. Keep an eye on the status box to see the state of your health.",
 ]
 HOW_TO_PLAY_END = [
+  "",
   "Hover over any option to see what it does.",
   "In Manual mode, press Enter, Space or click to continue.",
   "Good Luck!",
@@ -71,7 +71,7 @@ HOW_TO_PLAY_END = [
   "Tip: Pay attention to everything. There are many ways to lose, and only a few to win.",
 ]
 
-MODE_PROMPT = "What mode do you want text display to be: Auto, or Manual"
+MODE_PROMPT = "What mode do you want text display to be: Manual, or Auto"
 START_PROMPT = "Hit enter to start the game."
 
 
