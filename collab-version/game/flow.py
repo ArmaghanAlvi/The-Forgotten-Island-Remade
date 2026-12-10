@@ -1,21 +1,27 @@
 """Top-level game loop: day -> story -> outcome -> restart/ending. No recursion.
 
-Rules carried over from the 2022 version (dayRestart + the module-level while loop):
+Rules (the 2022 dayRestart + module-level while loop, with T11's clock and sanity):
   - a story death adds 1 to death_count (the story or combat code does that);
-  - the day also ends at hour 24 or hunger 20. Hunger 20 counts as a death (starvation),
-    otherwise it counts as a restart. Starvation wins if both happen at once;
-  - every death calls ui.death(); the hour-24 restart calls ui.day_reset() (T9);
-  - every new day adds 4 insanity; at 20 (the 5th restart) the Insanity ending plays
-    instead of the new day;
-  - an ending is counted once; "continue" sets insanity to 0, then starts a new day
-    (which adds 4 again) without counting a death or a restart;
+  - the day also ends at 12:00 AM (minute 1080) or at hunger 20, at any moment: TimeUp is
+    raised from wherever it happens (story time, running, rest, or TerminalUI's live clock
+    during a menu, a fight or the hunt) and caught here. Starvation counts as a death,
+    midnight as a restart;
+  - every death calls ui.death(); the midnight restart calls ui.day_reset() (T9);
+  - sanity starts at 20: every death costs 4, the midnight reset 3. At 0 or below the
+    Insanity ending plays instead of the new day;
+  - an ending is counted once; "continue" sets sanity back to 20, then takes the cost of
+    the restart that follows: for the Insanity ending, the cost of the death or reset that
+    led to it; after Escape or New Beginnings, a death's cost (4, as the old +4 insanity
+    every new day). It counts no death or restart;
+  - no time passes during an ending (state.clock_paused);
   - after all 3 endings the choice is "play again", which starts from a clean GameState
     but keeps the endings already unlocked.
 """
 from __future__ import annotations
 
 from game import endings, story
-from game.state import LOOP_DATE, GameState
+from game.state import (DEATH_SANITY_COST, LOOP_DATE, RESET_SANITY_COST, SANITY_MAX,
+                        GameState, TimeUp)
 
 ENDING_OUTCOMES = ("escape", "new_beginnings")
 DAY_END = "12:00 AM"       # day_reset() runs the clock back from here...
@@ -36,16 +42,24 @@ def run(ui, state: GameState | None = None) -> GameState:
 
 def _play(ui, state: GameState) -> None:
     new_game = True
+    cost = DEATH_SANITY_COST         # sanity cost of the last restart (for "continue")
     while True:
-        if new_game:
-            new_game = False
-            story.intro(ui, state)
-            outcome = story.start_story(ui, state)
-        else:
-            outcome = _new_day(ui, state)
+        try:
+            if new_game:
+                new_game = False
+                story.intro(ui, state)
+                outcome = story.start_story(ui, state)
+            else:
+                outcome = _new_day(ui, state)
+        except TimeUp as up:
+            outcome = up.reason      # "midnight" | "starved"
 
         if outcome in ENDING_OUTCOMES or outcome == "insanity":
-            decision = endings.run_ending(ui, state, outcome)
+            state.clock_paused = True
+            try:
+                decision = endings.run_ending(ui, state, outcome)
+            finally:
+                state.clock_paused = False
             if decision == "quit":
                 return
             ui.ending_mode(False)
@@ -53,19 +67,28 @@ def _play(ui, state: GameState) -> None:
             if decision == "play_again":
                 state.reset_for_new_game()
                 new_game = True
-            # "continue": the next pass starts a new day, counting nothing
+                cost = DEATH_SANITY_COST
+            else:
+                # "continue": back to 20, then the cost of the restart that follows
+                if outcome != "insanity":
+                    cost = DEATH_SANITY_COST
+                state.sanity = SANITY_MAX - cost
             continue
 
-        if outcome == "time" and state.hunger < 20:
-            # hour 24: the day resets. No date on the first loop of a playthrough (no earlier
-            # death or restart): the restart passage that follows reveals it.
+        if outcome == "midnight":
+            # 12:00 AM: the day resets. No date on the first loop of a playthrough (no
+            # earlier death or restart): the restart passage that follows reveals it.
             first_loop = state.death_count == 0 and state.restarts == 0
             state.restarts += 1
+            cost = RESET_SANITY_COST
+            state.sanity -= cost
             ui.day_reset(DAY_END, DAY_START, None if first_loop else LOOP_DATE)
         else:
-            if outcome == "time":
+            if outcome == "starved":
                 state.death_count += 1      # starvation is a death
             # "death": death_count was already increased where the player died
+            cost = DEATH_SANITY_COST
+            state.sanity -= cost
             ui.death()
         ui.clear_story()
 
@@ -74,7 +97,7 @@ def _new_day(ui, state: GameState) -> str:
     """dayRestart(): reset the day, then the Insanity ending or the restart passage + story."""
     state.new_day()
     ui.set_scene("beach")
-    if state.insanity >= 20:
+    if state.sanity <= 0:
         state.raft_death = False         # an ending replaces the restart passage
         return "insanity"
     story.restart_text(ui, state)

@@ -149,8 +149,7 @@ def _continue_choice(ui, state) -> str:
     choice = ui.choose("Do you want to quit or continue?", ["Quit", "Continue"])
     if choice == "Continue":
         ui.story("You brace yourself for what's about to happen.", 3)
-        state.insanity = 0
-        return "continue"
+        return "continue"         # game.flow sets sanity back to 20, then takes the restart's cost
     return "quit"
 
 

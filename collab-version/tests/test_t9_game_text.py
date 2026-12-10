@@ -14,7 +14,7 @@ import main
 from game import endings, flow, mechanics, story
 from game.mechanics import (COMBAT_HELP, RECIPES, combat_stats, craft_disabled_reason, fight,
                             format_combat_help)
-from game.state import AUTO_SPEED, GameState, auto_wait
+from game.state import AUTO_SPEED, GameState, TimeUp, auto_wait
 from game.ui_api import GameUI
 from tests.test_game_flow import RoutePlayer
 from ui.plain import OutOfAnswers, PlainUI, ScriptedUI
@@ -158,7 +158,8 @@ class CombatStatsTests(unittest.TestCase):
     def test_no_gear(self):
         st = combat_stats(GameState())
         self.assertEqual(st, {"attack": 0.5, "block": 2.0, "heal": 2.0, "focus": 2.0, "armor": 0.0,
-                              "gear": [{"slot": "Weapon", "name": "None", "effect": "0.5 attack"}]})
+                              "gear": [{"slot": "Weapon", "name": "None", "effect": "0.5 attack"}],
+                              "penalty": None})
 
     def test_magic_spear(self):
         st = combat_stats(GameState(weapon="Magic Spear", weapon_dmg=8))
@@ -219,7 +220,7 @@ class CombatStatsTests(unittest.TestCase):
                 self.assertEqual(dmg[2], min(5, combat_stats(state2)["attack"]))
 
     def test_armor_number_is_what_stops_enemy_damage(self):
-        state = GameState(armor_name="Leather Tunic", armor=1)
+        state = GameState(armor_name="Leather Tunic", armor=1, hunger=5, hp=20)   # Satiated: cap 20
         self.assertEqual(combat_stats(state)["armor"], 1)
         ui = ScriptedUI(["block", "heal", "block", "heal"])
         ui.start(state)
@@ -269,14 +270,18 @@ class HealAndArmorTests(unittest.TestCase):
         return next(line for line in ui.output if line.startswith("You take a moment"))
 
     def test_heal_message_shows_hp_actually_healed(self):
-        self.assertEqual(self._heal_line(GameState(hp=19)),
+        # Satiated (hunger 5): the HP cap is 20
+        self.assertEqual(self._heal_line(GameState(hp=19, hunger=5)),
                          "You take a moment to catch your breath. You recovered 1 hp and have 20/20 hp.")
-        self.assertEqual(self._heal_line(GameState(hp=17, armor_name="Magic Tunic", armor=5)),
+        self.assertEqual(self._heal_line(GameState(hp=17, hunger=5, armor_name="Magic Tunic", armor=5)),
                          "You take a moment to catch your breath. You recovered 3 hp and have 20/20 hp.")
-        self.assertEqual(self._heal_line(GameState(hp=20)),
+        self.assertEqual(self._heal_line(GameState(hp=20, hunger=5)),
                          "You take a moment to catch your breath. You recovered 0 hp and have 20/20 hp.")
-        self.assertEqual(self._heal_line(GameState(hp=10)),
+        self.assertEqual(self._heal_line(GameState(hp=10, hunger=5)),
                          "You take a moment to catch your breath. You recovered 2 hp and have 12/20 hp.")
+        # T11: healing stops at the current cap (Hungry: 17)
+        self.assertEqual(self._heal_line(GameState(hp=16)),
+                         "You take a moment to catch your breath. You recovered 1 hp and have 17/17 hp.")
 
     def test_shell_armor_refused_when_armor_is_better(self):
         shell = next(r for r in RECIPES if r.name == "Shell Armor")
@@ -350,8 +355,8 @@ class DayResetTests(unittest.TestCase):
         Minimal().day_reset("12:00 AM", "6:00 AM", None)
         self.assertEqual(calls, ["death"])
 
-    def test_hour_24_calls_day_reset_first_loop_without_date(self):
-        state = GameState(hour=22)
+    def test_midnight_calls_day_reset_first_loop_without_date(self):
+        state = GameState(minutes=1020)
         ui = ScriptedUI(["Rest", "Rest", "Rest"])
         with self.assertRaises(OutOfAnswers):
             play(ui, 0, state)
@@ -360,15 +365,15 @@ class DayResetTests(unittest.TestCase):
         # the restart passage that follows reveals the date
         self.assertIn("The small box on your watch reads 3/14/22.", ui.output)
 
-    def test_hour_24_after_a_death_shows_the_date(self):
-        state = GameState(hour=22, death_count=1, day=2)
+    def test_midnight_after_a_death_shows_the_date(self):
+        state = GameState(minutes=1020, death_count=1, day=2)
         ui = ScriptedUI(["Rest", "Rest", "Rest"])
         with self.assertRaises(OutOfAnswers):
             play(ui, 0, state)
         self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", "3/14/22")])
 
-    def test_second_hour_24_shows_the_date(self):
-        state = GameState(hour=22)
+    def test_second_midnight_shows_the_date(self):
+        state = GameState(minutes=1020)
         ui = ScriptedUI(["Rest"] * 3 + ["Rest"] * 3)
         with mock.patch.object(story, "start_story", side_effect=self._time_out):
             with self.assertRaises(OutOfAnswers):
@@ -381,8 +386,7 @@ class DayResetTests(unittest.TestCase):
     def _time_out(ui, state):
         if len(ui.calls_named("day_reset")) >= 2:
             raise OutOfAnswers("stop")
-        state.hour = 24
-        return "time"
+        raise TimeUp("midnight")
 
     def test_starvation_and_story_deaths_call_death(self):
         state = GameState(hunger=19)
@@ -392,8 +396,8 @@ class DayResetTests(unittest.TestCase):
         self.assertEqual(len(ui.calls_named("death")), 1)
         self.assertEqual(ui.calls_named("day_reset"), [])
 
-        ui = RoutePlayer("die", limit=60)
-        with self.assertRaises(OutOfAnswers):
+        ui = RoutePlayer("die", limit=400)
+        with contextlib.suppress(OutOfAnswers):
             play(ui, 2)
         self.assertGreaterEqual(len(ui.calls_named("death")), 1)
         self.assertEqual(ui.calls_named("day_reset"), [])

@@ -2,22 +2,35 @@
 
 Each story function returns an outcome for game.flow:
   "death"           the player died (death_count was already increased)
-  "time"            the day ran out (hour 24) or hunger reached 20; flow decides which
   "escape"          reached the Escape ending
   "new_beginnings"  reached the New Beginnings ending
+When the day runs out (12:00 AM) or hunger reaches 20, game.state.TimeUp is raised
+instead, from wherever it happens (T11); game.flow catches it.
+
+Story time (T11): each former timeKeeping() call is story_time(state), +1 hour (+2 while
+Starving), placed once the last story line of its sequence has finished. Story lines go
+through tell(), which applies the sanity glitches (only story lines, never prompts,
+choices, menus, combat messages or endings).
 """
 from __future__ import annotations
 
 import random
 
 from game import mechanics
-from game.mechanics import actions, out_of_time, time_keeping
+from game.mechanics import actions, glitch_line, knockout_time, story_time
+
+
+def tell(ui, state):
+    """ui.story, with the sanity glitch lines applied (game.mechanics.glitch_line)."""
+    def story(text: str, delay: float) -> None:
+        ui.story(glitch_line(state, text), delay)
+    return story
 
 
 def intro(ui, state) -> None:
     ui.clear_story()
     ui.set_scene("beach")
-    s = ui.story
+    s = tell(ui, state)
     s("You wake up laying on sand. You get up and look around, not recognising your surroundings.", 3)
     s("You seem to be on the beach of an island.", 3)
     s("There is a forest next to the beach, and on the other side is just ocean.", 3)
@@ -49,7 +62,7 @@ def _restart_random_2(s) -> None:
 
 def restart_text(ui, state) -> None:
     """The passage at the start of a new day; which one depends on deaths and restarts."""
-    s = ui.story
+    s = tell(ui, state)
     if state.death_count == 1 and state.ending_count == 0:
         s("Your eyes fly open and you get up with a startled cry.", 2)
         s("You rip off your shirt and feel for your wounds.", 2)
@@ -99,15 +112,16 @@ def raft_memory(ui, state) -> None:
     """T9: after dying at the unfamiliar beach without a way to build the raft (Event 6a),
     the next restart passage is followed by this memory. Plays once per such death.
     (The restart passage's dots come right before it.)"""
+    s = tell(ui, state)
     for line in RAFT_MEMORY:
-        ui.story(line, 3)
+        s(line, 3)
     ui.dots()
     state.raft_death = False
 
 
 def start_story(ui, state) -> str:
     """Events 1-3, shared by every route. Ends by sending the player down branch 1 or 2."""
-    s = ui.story
+    s = tell(ui, state)
 
     # Event 1
     s("A pang of hunger hits your stomach, and You feel like you haven't eaten for days.", 3)
@@ -122,9 +136,7 @@ def start_story(ui, state) -> str:
     ui.log("You have used your 3 actions.")
     ui.wait_continue()
 
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
 
     # Event 2
     ui.clear_story()
@@ -137,9 +149,7 @@ def start_story(ui, state) -> str:
         if choice == "Beach":
             s("You decide to stay on the beach for a little longer.", 2)
             actions(ui, state)
-            time_keeping(state)
-            if out_of_time(state):
-                return "time"
+            story_time(state)
             s("You wonder if you should begin exploring.", 2)
         else:
             state.setting = "forest"
@@ -153,9 +163,7 @@ def start_story(ui, state) -> str:
     s("Too late. Looks like one of those larger animals found you.", 3)
     if mechanics.combat(ui, state) == "lose":
         return "death"
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
 
     # Event 3
     ui.clear_story()
@@ -188,9 +196,7 @@ def start_story(ui, state) -> str:
 
     choice = ui.choose("Do you want to run or investigate?", ["Run", "Investigate"])
 
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
 
     if choice == "Run":
         s("You turn around and flee. It's better that you don't get involved.", 3)
@@ -211,7 +217,7 @@ def start_story(ui, state) -> str:
 #                                       Branch 1
 # ---------------------------------------------------------------------------------------
 def branch1(ui, state) -> str:
-    s = ui.story
+    s = tell(ui, state)
 
     # Event 4a
     ui.clear_story()
@@ -222,7 +228,7 @@ def branch1(ui, state) -> str:
     s("You black out immediately.", 3)
     ui.dots(7)
 
-    state.hour += 6
+    knockout_time(state)                 # +3 hours: you're carried, so never doubled
     state.setting = "village"
     ui.set_scene("tribe_camp")
     s("You wake up, tied to a wooden pole, your head pounding.", 3)
@@ -252,9 +258,7 @@ def branch1(ui, state) -> str:
 
     ui.set_scene("forest")
     s("You make it out of the village, but you hear shouts and footsteps thundering behind you.", 3)
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
     state.setting = "forest"
 
     # Event 5a
@@ -290,9 +294,7 @@ def branch1(ui, state) -> str:
     s("Once you can no longer hear your pursuer's footsteps, you keep running on your new path to the right.", 3)
     ui.set_scene("unknown_beach")
     s("You eventually end up on an unfamiliar beach", 3)
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
     state.setting = "beach"
 
     # Event 6a
@@ -335,7 +337,7 @@ def branch1(ui, state) -> str:
 #                                       Branch 2
 # ---------------------------------------------------------------------------------------
 def branch2(ui, state) -> str:
-    s = ui.story
+    s = tell(ui, state)
 
     # Event 4b
     ui.clear_story()
@@ -359,9 +361,7 @@ def branch2(ui, state) -> str:
     else:
         s("However, there is still the issue of the time loop. All of this will be reset by the end of the day.", 3)
 
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
 
     # Event 5b
     choice = ui.choose("Where do you want to go? To the forest, or the village?", ["Village", "Forest"])
@@ -378,9 +378,7 @@ def branch2(ui, state) -> str:
         state.armor = 5
         ui.dots(3)
         s("You thank the old man and leave the village.", 3)
-        time_keeping(state)
-        if out_of_time(state):
-            return "time"
+        story_time(state)
 
     ui.set_scene("forest")
     s("You travel through the forest for a while, and you notice that it is getting a little misty.", 3)
@@ -391,9 +389,7 @@ def branch2(ui, state) -> str:
     if mechanics.combat(ui, state) == "lose":
         return "death"
 
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
 
     # Event 6b
     s("Your fight brought you deeper into the forest.", 3)
@@ -402,13 +398,9 @@ def branch2(ui, state) -> str:
     choice = ui.choose("Where do you want to explore?", ["Cave", "Forest"])
     if choice == "Forest":
         s("You decide to explore the forest a little more", 3)
-        result = mechanics.combat(ui, state)
-        state.hour += 1
-        state.hunger += 1
-        if result == "lose":
+        if mechanics.combat(ui, state) == "lose":
             return "death"
-        if out_of_time(state):
-            return "time"
+        story_time(state)                # the forest detour: +1 hour like the others
 
     ui.set_scene("cave")
     s("You look inside the cave, and find odd markings on the wall", 3)
@@ -429,9 +421,7 @@ def branch2(ui, state) -> str:
     actions(ui, state)
 
     ui.wait_continue()
-    time_keeping(state)
-    if out_of_time(state):
-        return "time"
+    story_time(state)
     ui.clear_story()
 
     # Event 7b

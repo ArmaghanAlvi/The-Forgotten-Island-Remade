@@ -13,6 +13,10 @@ if TYPE_CHECKING:
 
 
 class GameUI(ABC):
+    """T11: while the player is in control (menus, story choices, notices, the hunt and
+    combat), TerminalUI runs the live clock, state.advance_minutes(1) per real second,
+    and raises game.state.TimeUp(reason) out of the call when it returns a reason."""
+
     # ---- lifecycle -------------------------------------------------------------------
     @abstractmethod
     def start(self, state: "GameState") -> None:
@@ -30,7 +34,7 @@ class GameUI(ABC):
 
     @abstractmethod
     def timed_line(self, text: str, seconds: float) -> None:
-        """Print, then wait exactly `seconds`, in both modes (insanity ending)."""
+        """Print, then wait exactly `seconds`, in both modes (Insanity ending)."""
 
     @abstractmethod
     def log(self, text: str) -> None:
@@ -84,10 +88,12 @@ class GameUI(ABC):
         (game.mechanics.rest_message(healed))."""
 
     @abstractmethod
-    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str:
+    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float],
+             sanity_miss: bool = False) -> str:
         """kind: "hunt" | "fish". The animal appears after `delay` seconds; the player must
         react between window[0] and window[1] seconds after it appears.
-        Returns "hit" | "early" | "late"."""
+        Returns "hit" | "early" | "late" | "missed". sanity_miss (T11, rolled by the game):
+        if the timing would be a hit, play the miss animation and return "missed"."""
 
     @abstractmethod
     def hunt_result(self, text: str) -> None:
@@ -95,8 +101,14 @@ class GameUI(ABC):
 
     @abstractmethod
     def combat_begin(self, enemy: str, enemy_hp: float, enemy_max: float,
-                     player_hp: float, player_max: float) -> None:
-        """Start a fight. Also freezes the status box (blacked out)."""
+                     player_hp: float, player_max: float,
+                     enemy_info: dict | None = None) -> None:
+        """Start a fight. Also freezes the status box (shows the Combat stats panel).
+        player_max is the player's current HP cap (T11). enemy_info (T11):
+        {"temperament": str, "attack": float, "armor": float, "heal": float,
+        "block": float, "boss": bool}. T11c: "block" is what a Block action gives before
+        any streak buff (2); "boss" is True for the Guardian Beast, whose "temperament" is
+        its current phase."""
 
     @abstractmethod
     def combat_choose(self, can_run: bool) -> str:
@@ -104,11 +116,17 @@ class GameUI(ABC):
 
     @abstractmethod
     def combat_event(self, who: str, kind: str, amount: float = 0,
-                     hp: float | None = None) -> None:
-        """who: "player" | "enemy" (for damage/heal/blocked: the one hit or healed; for
-        block/focus: the one blocking or focusing).
+                     hp: float | None = None, info: str | None = None) -> None:
+        """who: "player" | "enemy" (for damage/heal/blocked/miss: the one hit, healed or
+        missed; for block/focus: the one blocking or focusing).
         kind: "damage" | "heal" | "blocked" | "block_on" | "block_off" | "focus_on" |
-        "focus_off". hp: new HP after the event. Returns after the animation (~0.5 s)."""
+        "focus_off" | "miss" | "temperament" (T11) | "streak" (T11b). hp: new HP after the event.
+        For who="enemy", focus_on's amount is the enemy's total stacked focus.
+        "temperament": who="enemy", info= the new temperament (the boss's phase, either
+        direction; right after the damage or heal event that changed it).
+        "streak" (T11b): who="enemy", info= "attack" | "block" | "heal", amount= the value the
+        enemy's next action of that type would have (focus not included), sent when it changes.
+        Returns after the animation (~0.5 s)."""
 
     @abstractmethod
     def combat_end(self, result: str, message: str = "") -> None:
@@ -119,10 +137,10 @@ class GameUI(ABC):
     @abstractmethod
     def death(self) -> None:
         """Right half fades to black, holds, then returns. Used for every death (starvation
-        included). The hour-24 restart uses day_reset() instead."""
+        included). The midnight restart uses day_reset() instead."""
 
     def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None:
-        """The hour-24 restart (T9). The game always calls it as
+        """The midnight (12:00 AM) restart (T9). The game always calls it as
         day_reset("12:00 AM", "6:00 AM", date), where date is "3/14/22", or None on the first
         loop of a playthrough (the restart passage that follows reveals the date).
         TerminalUI: the world cracks, the clock runs back hour by hour from end_time to
