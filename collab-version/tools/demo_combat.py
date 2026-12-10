@@ -235,6 +235,8 @@ class DemoState(GameState):
         return s
 
     def hp_cap(self):
+        if hasattr(GameState, "hp_cap"):   # T11 merged: its snapshot calls this, so use its own
+            return super().hp_cap()
         return self.snapshot()["hp_cap"]
 
 

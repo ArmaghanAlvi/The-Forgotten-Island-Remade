@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from art.scenes import SCENES  # noqa: E402
-from game.state import GameState  # noqa: E402
+from game.state import GameState, watch_text  # noqa: E402
 from ui.scene_pane import sanity_word  # noqa: E402
 from ui.tui import SANITY_BLOTCHES, BlotchLevel, SanityBlotches, TerminalUI, _TimerView  # noqa: E402
 
@@ -177,8 +177,8 @@ def main():
             ui.set_scene(key)
             ui.log("  " + key)
             pause(ui, 1.4)
-            state.hour += 1
-            state.watch = f"{6 + state.hour}:00 {'AM' if 6 + state.hour < 12 else 'PM'}"
+            state.minutes += 60   # the watch only: no hunger, no TimeUp
+            state.watch = watch_text(state.minutes)
 
         # ---- flashes -----------------------------------------------------
         ui.set_scene("forest")

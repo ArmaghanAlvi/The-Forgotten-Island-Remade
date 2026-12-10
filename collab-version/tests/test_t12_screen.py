@@ -328,7 +328,12 @@ class TestStatusBox(UITest):
         self.assertEqual(self.term.get(x + len("HP 15/"), y)[1], BAD)
 
     def test_sanity_falls_back_to_insanity_before_t11(self):
-        pane = ScenePane(snapshot=lambda: dict(GameState().snapshot(), insanity=12))
+        def old_snapshot():   # a pre-T11 snapshot: insanity only, no sanity keys
+            s = dict(GameState().snapshot(), insanity=12)
+            s.pop("sanity", None)
+            s.pop("sanity_word", None)
+            return s
+        pane = ScenePane(snapshot=old_snapshot)
         lay = Layout(120, 34)
         pane.set_rects(lay.art, lay.status, lay.overlay)
         term = Terminal(120, 34, out=io.BytesIO())
