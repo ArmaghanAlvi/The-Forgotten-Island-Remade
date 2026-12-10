@@ -132,10 +132,34 @@ def separator(cols):
   return center_line("".join(pairs), cols)
 
 
+TITLE_GAP = 4          # spaces between "THE" and "FORGOTTEN" when they share lines
+TITLE_MARGIN = 2       # columns kept free on each side of the combined block
+
+
+def side_by_side(left, right, gap=TITLE_GAP):
+  """Two art blocks on the same lines; `left` keeps its own width, so neither letter skews."""
+  left = [r.rstrip() for r in left]
+  right = [r.rstrip() for r in right]
+  width = max(len(r) for r in left)
+  rows = max(len(left), len(right))
+  left += [""] * (rows - len(left))
+  right += [""] * (rows - len(right))
+  return [(l.ljust(width) + " " * gap + r).rstrip() for l, r in zip(left, right)]
+
+
+def title_art_blocks(cols):
+  """THE and FORGOTTEN side by side, ISLAND below; stacked as in 2022 if that doesn't fit."""
+  the, forgotten, island = art_blocks(TITLE_ART)
+  combined = side_by_side(the, forgotten)
+  if max(len(r) for r in combined) + 2 * TITLE_MARGIN <= cols:
+    return [combined, island]
+  return [the, forgotten, island]
+
+
 def title_lines(cols):
-  """The whole title screen as lines, centered in `cols` columns (same layout as 2022)."""
+  """The whole title screen as lines, centered in `cols` columns."""
   out = [""]
-  for i, block in enumerate(art_blocks(TITLE_ART)):
+  for i, block in enumerate(title_art_blocks(cols)):
     if i:
       out.append("")
     out += center_block(block, cols)

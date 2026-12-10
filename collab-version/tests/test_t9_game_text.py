@@ -45,8 +45,8 @@ class TitleTests(unittest.TestCase):
 
     def _check_centered(self, cols):
         lines = main.title_lines(cols)
-        # art: each word block has one left offset, centering the block as a whole
-        blocks = main.art_blocks(main.TITLE_ART)
+        # art: each block has one left offset, centering the block as a whole
+        blocks = main.title_art_blocks(cols)
         n = 1                                     # title_lines starts with a blank line
         for i, block in enumerate(blocks):
             if i:
@@ -76,6 +76,30 @@ class TitleTests(unittest.TestCase):
         # at 160 the 2022 line breaks are kept
         for line in main.HOW_TO_PLAY_PROSE:
             self.assertIn(line, [l.strip() for l in lines])
+
+    def test_the_and_forgotten_side_by_side_when_wide(self):
+        the, forgotten, island = main.art_blocks(main.TITLE_ART)
+        combined = [(t.rstrip().ljust(27) + "    " + f.rstrip()).rstrip() for t, f in zip(the, forgotten)]
+        width = max(len(r) for r in combined)
+        self.assertEqual(width, 27 + 4 + 81)
+        for cols in (160, width + 4):
+            lines = main.title_lines(cols)
+            pad = " " * ((cols - width) // 2)
+            self.assertEqual(lines[1:9], [pad + r for r in combined], cols)   # one block, one offset
+            self.assertEqual(lines[9], "")
+            island_pad = " " * ((cols - 54) // 2)
+            self.assertEqual(lines[10:18], [island_pad + r.rstrip() for r in island], cols)
+            self.assertEqual(lines[18:20], ["", ""])
+
+    def test_stacked_when_too_narrow(self):
+        the, forgotten, island = main.art_blocks(main.TITLE_ART)
+        for cols in (80, 115):            # 112 + 2 x 2 margin doesn't fit
+            self.assertEqual(main.title_art_blocks(cols), [the, forgotten, island])
+            lines = main.title_lines(cols)
+            pad = " " * ((cols - 27) // 2)
+            self.assertEqual(lines[1:9], [pad + r.rstrip() for r in the], cols)
+            self.assertEqual(lines[9], "")
+        self.assertEqual(len(main.title_art_blocks(116)), 2)
 
     def test_art_unchanged(self):
         # the title art prints the same characters as before (only centered)
@@ -211,25 +235,25 @@ class CombatStatsTests(unittest.TestCase):
 class CombatHelpTests(unittest.TestCase):
     def test_templates(self):
         self.assertEqual(COMBAT_HELP, {
-            "attack": "Attack - damage the enemy [{attack}]",
+            "attack": "Attack - deal damage [{attack}]",
             "block": "Block - block damage [{block}]",
             "heal": "Heal - recover health [{heal}]",
             "focus": "Focus - increase damage for one turn [+{focus}]",
-            "run": "Run - escape the battle; doesn't always work",
+            "run": "Run - try to escape the battle",
         })
 
     def test_format_without_trailing_zero(self):
         self.assertEqual(format_combat_help(combat_stats(GameState())), {
-            "attack": "Attack - damage the enemy [0.5]",
+            "attack": "Attack - deal damage [0.5]",
             "block": "Block - block damage [2]",
             "heal": "Heal - recover health [2]",
             "focus": "Focus - increase damage for one turn [+2]",
-            "run": "Run - escape the battle; doesn't always work",
+            "run": "Run - try to escape the battle",
         })
         full = format_combat_help(combat_stats(GameState(
             weapon="Magic Spear", weapon_dmg=8, armor_name="Magic Tunic", armor=5,
             inventory=("Wristwatch", "Shield"))))
-        self.assertEqual(full["attack"], "Attack - damage the enemy [8]")
+        self.assertEqual(full["attack"], "Attack - deal damage [8]")
         self.assertEqual(full["block"], "Block - block damage [5]")
         self.assertEqual(full["heal"], "Heal - recover health [5]")
         self.assertEqual(full["focus"], "Focus - increase damage for one turn [+5]")

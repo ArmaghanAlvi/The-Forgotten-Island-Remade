@@ -25,7 +25,7 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 
 ## Step 4: game and text
 
-- The title screen is centered in the window: each word of the title art moves as one block, so the letters stay lined up, and each line of text is centered on its own.
+- The title screen is centered in the window. "THE" now sits beside "FORGOTTEN", with "ISLAND" below (in a narrow window the three words stack as before). The art moves as whole blocks, so the letters stay lined up, and each line of text is centered on its own.
 - The title text is updated: "You wake up" (was "You are wake up"), "Keep an eye on the status box to see the state of your health.", "Hover over any option to see what it does." (there's no "help" to type anymore), and a new line: "In Manual mode, press Enter, Space or click to continue."
 - The mode question now reads "What mode do you want text display to be: Manual, or Auto". Typing either word works as before.
 - Auto mode gives each line time to be read: at least 0.9 s plus a little for every character, or the original pause if that is longer, but never more than 8 s.
@@ -34,7 +34,7 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 - Endings still hide the picture from their first line to the end.
 - Every ending's art is followed by some empty space before the text that comes next.
 - The New Beginnings ending art shows correctly: one row had a missing backslash and had swallowed the row below it since 2022.
-- The game now works out your real combat numbers and gear, so the combat buttons can describe them, for example "Attack - damage the enemy [8]" (the screen side shows them).
+- The game now works out your real combat numbers and gear, so the combat buttons can describe them, for example "Attack - deal damage [8]" (the screen side shows them).
 - Healing in a fight now says how much HP you actually got back (it used to show the leftover amount when you were nearly full).
 - You can't craft Shell Armor when the armor you wear is better ("You already have better armor"), the same rule weapons follow.
 - Spelling mistakes in the story, endings and game messages are fixed, without changing any wording.

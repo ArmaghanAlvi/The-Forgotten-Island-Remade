@@ -17,11 +17,11 @@ SPEARS = ("Wooden Spear", "Stone Spear", "Bone Spear", "Magic Spear")
 # Shown by the combat view as tooltips (T7). Since T9 these are format templates: fill
 # them with format_combat_help(combat_stats(state)), so the numbers match the fight.
 COMBAT_HELP = {
-    "attack": "Attack - damage the enemy [{attack}]",
+    "attack": "Attack - deal damage [{attack}]",
     "block": "Block - block damage [{block}]",
     "heal": "Heal - recover health [{heal}]",
     "focus": "Focus - increase damage for one turn [+{focus}]",
-    "run": "Run - escape the battle; doesn't always work",
+    "run": "Run - try to escape the battle",
 }
 
 
