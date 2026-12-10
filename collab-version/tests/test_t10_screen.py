@@ -611,9 +611,13 @@ class TestCombatHelpAndPanel(UITest):
         self.assertEqual(tips["heal"], "Heal - recover health [5]")
         text = self.panel_text()
         self.assertIn(COMBAT_PANEL_TITLE, text)
-        self.assertIn("Weapon: Magic Spear - 8 attack, +5 focus", text)
-        self.assertIn("Armor: Magic Tunic - 5 armor, heal 5", text)
-        self.assertIn("Attack 8  Block 2  Heal 5  Focus +5  Armor 5", text)
+        # T12: the player's half of the split panel; effects wrap under the names
+        self.assertIn("Weapon: Magic Spear", text)
+        self.assertIn("8 attack, +5 focus", text)
+        self.assertIn("Armor: Magic Tunic", text)
+        self.assertIn("5 armor, heal 5", text)
+        self.assertIn("Attack 8  Block 2  Heal 5", text)
+        self.assertIn("Focus +5  Armor 5", text)
         self.assertNotIn("Health", text)
 
     def test_focus_shows_in_both_and_goes_away(self):

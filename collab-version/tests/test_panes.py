@@ -8,9 +8,30 @@ from art.scenes import SCENES
 from game.state import GameState
 from ui.layout import Layout, Rect
 from ui.loop import Key, Mouse
-from ui.scene_pane import FLASH_SECONDS, ScenePane, diff_snapshots, direction
+from ui.scene_pane import FLASH_SECONDS, ScenePane, diff_snapshots, direction, sanity_word
 from ui.story_pane import StoryPane
 from ui.term import BAD, GOOD, TEXT, Terminal
+
+
+class NewState(GameState):
+    """GameState with T11's snapshot shape (sanity, hp_cap, cap_reason, minutes; no
+    insanity), so these tests pass before and after T11 is merged."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.hp = 20
+        self.hunger = 10
+        self.t_sanity = 20
+        self.t_cap = 20
+        self.t_reason = None
+
+    def snapshot(self):
+        s = super().snapshot()
+        s.pop("insanity", None)
+        s.pop("insanity_word", None)
+        s.update(sanity=self.t_sanity, sanity_word=sanity_word(self.t_sanity), hp_cap=self.t_cap,
+                 cap_reason=self.t_reason, minutes=0)
+        return s
 
 
 def make_term(cols=120, rows=34):
@@ -41,9 +62,16 @@ class TestDirection(unittest.TestCase):
             self.assertEqual(direction(key, 2, 1), "bad", key)
 
     def test_up_is_bad(self):
-        for key in ("hunger", "insanity"):
+        for key in ("hunger",):
             self.assertEqual(direction(key, 1, 2), "bad", key)
             self.assertEqual(direction(key, 2, 1), "good", key)
+
+    def test_sanity_and_cap_up_are_good(self):
+        for key in ("sanity", "hp_cap"):
+            self.assertEqual(direction(key, 1, 2), "good", key)
+            self.assertEqual(direction(key, 2, 1), "bad", key)
+        for key in ("cap_reason", "minutes", "insanity"):
+            self.assertIsNone(direction(key, 1, 2), key)
 
     def test_neutral(self):
         self.assertIsNone(direction("hp", 5, 5))
@@ -57,7 +85,7 @@ class TestDirection(unittest.TestCase):
 
 class TestDiffSnapshots(unittest.TestCase):
     def setUp(self):
-        self.state = GameState()
+        self.state = NewState()
 
     def diff(self, change):
         old = self.state.snapshot()
@@ -74,11 +102,20 @@ class TestDiffSnapshots(unittest.TestCase):
         d = self.diff(lambda s: setattr(s, "hp", 8))
         self.assertEqual(d, {"hp": "bad"})        # health_word has no cell of its own
 
-    def test_hunger_and_insanity(self):
+    def test_hunger_and_sanity(self):
         def change(s):
             s.hunger = 4
-            s.insanity = 8
-        self.assertEqual(self.diff(change), {"hunger": "good", "insanity": "bad"})
+            s.t_sanity = 16
+        self.assertEqual(self.diff(change), {"hunger": "good", "sanity": "bad"})
+
+    def test_cap_flashes_but_its_reason_and_minutes_never_do(self):
+        def change(s):
+            s.t_cap = 17
+            s.t_reason = "Hungry"
+        self.assertEqual(self.diff(change), {"hp_cap": "bad"})
+        old = self.state.snapshot()
+        new = dict(old, minutes=old["minutes"] + 30, watch="6:30 AM")
+        self.assertEqual(diff_snapshots(old, new), {})
 
     def test_watch_and_day_never_flash(self):
         def change(s):
@@ -138,7 +175,7 @@ class TestDiffSnapshots(unittest.TestCase):
 
 class TestScenePane(unittest.TestCase):
     def setUp(self):
-        self.state = GameState()
+        self.state = NewState()
         self.pane = ScenePane(snapshot=self.state.snapshot)
         lay = Layout(120, 34)
         self.layout = lay
@@ -163,11 +200,11 @@ class TestScenePane(unittest.TestCase):
         self.state.hp = 12
         self.assertEqual(self.pane.update(1.0), {})          # frozen: nothing
         self.state.hp = 9
-        self.state.insanity = 2
+        self.state.t_sanity = 16
         self.assertEqual(self.pane.update(2.0), {})
         self.pane.unfreeze()
         changes = self.pane.update(3.0)
-        self.assertEqual(changes, {"hp": "bad", "insanity": "bad"})
+        self.assertEqual(changes, {"hp": "bad", "sanity": "bad"})
         self.assertEqual(self.pane.flash("hp", 3.1), "bad")
 
     def test_freeze_clears_running_flashes_and_closes_inventory(self):
@@ -194,8 +231,8 @@ class TestScenePane(unittest.TestCase):
         self.pane.draw(self.term, 0.0)
         st = self.layout.status
         text = "\n".join(row_text(self.term, y, st.x, st.right) for y in range(st.y, st.bottom))
-        for part in ("Health", "Unhealthy (HP 9.5/20)", "Hunger", "Hungry (10)", "Insanity",
-                     "Sane (0)", "Attack", "0.5", "Armor", "Watch", "6:00 AM", "Day", "Inventory"):
+        for part in ("Health", "Unhealthy  HP 9.5/20", "Hunger", "Hungry (10)", "Sanity",
+                     "Sane (20)", "Attack", "0.5", "Armor", "Watch", "6:00 AM", "Day", "Inventory"):
             self.assertIn(part, text)
         self.assertNotIn("20.0", text)
 

@@ -255,6 +255,7 @@ class TestFlashesInFrames(TuiTestCase):
         with mock.patch.dict(sys.modules, {"ui.combat_view": fake}), \
                 mock.patch.object(ui_pkg, "combat_view", fake, create=True):
             self.ui.combat_begin("Wolf", 10, 10, 20, 20)
+            self.ui._render()           # (the real begin() draws its first frame at once)
             st = self.ui.layout.status
             self.assertNotIn("Health", self.screen(st))     # the Combat stats panel instead (T10)
             self.assertIn("Combat stats", self.screen(st))
@@ -264,8 +265,8 @@ class TestFlashesInFrames(TuiTestCase):
             self.assertEqual(self.ui.combat_choose(True), "attack")
             self.ui.combat_event("player", "damage", 9, 11)
             self.ui.combat_end("win", "You won.")
-        self.assertEqual(calls[0], ("begin", ("Wolf", 10, 10, 20, 20), True))
-        self.assertEqual(calls[1], ("event", ("player", "damage", 9, 11)))
+        self.assertEqual(calls[0], ("begin", ("Wolf", 10, 10, 20, 20, None), True))
+        self.assertEqual(calls[1], ("event", ("player", "damage", 9, 11, None)))
         self.assertEqual(calls[2], ("end", "win", "You won.", True))
         self.assertFalse(self.ui.scene_pane.frozen)
         self.assertEqual(self.ui.scene_pane.flashes["hp"][0], "bad")
@@ -282,7 +283,7 @@ class TestDelegation(TuiTestCase):
         menus.close_menu = lambda ui, *a: calls.append(("close_menu", a))
         menus.rest = lambda ui, *a: calls.append(("rest", a))
         hunt = types.ModuleType("ui.hunt_view")
-        hunt.hunt = lambda ui, *a: calls.append(("hunt", a, ui._inventory_enabled)) or "hit"
+        hunt.hunt = lambda ui, *a, **kw: calls.append(("hunt", a, ui._inventory_enabled)) or "hit"
         hunt.hunt_result = lambda ui, *a: calls.append(("hunt_result", a))
         mods = {"ui.menus": menus, "ui.hunt_view": hunt}
         return calls, mods

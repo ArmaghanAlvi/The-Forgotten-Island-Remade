@@ -22,9 +22,17 @@ Escape codes in story text: SGR 3 / 23 / 0 (as in the 2022 line
 "You \x1B[3mremember\x1B[0m dying.") turn italics on and off, and the words in
 between are drawn in italics. Every other escape sequence is removed, so no raw
 "[3m" can ever show up.
+
+Glitch lines (T12): at low sanity the game corrupts some story lines with printable
+ASCII (#%&@$?!/|*=~^ and backslashes). They are drawn like any other line: long runs
+without spaces are broken at the pane's width, and if a glitch broke one of the line's escape codes
+(the ESC or the "[" replaced), what is left of it ("[3m", "%3m") is removed too, so no
+escape code leaks into the pane. Control characters never reach the screen.
 """
 
 from __future__ import annotations
+
+import re
 
 from typing import NamedTuple
 
@@ -40,22 +48,46 @@ MORE_BELOW = "▼ newer text below (scroll down)"
 CENTER_MAX_WIDTH = 100   # ending mode: text lines wrap at min(100, width - 4)
 
 
+# What is left of an SGR code once a glitch replaced its ESC: "[3m", "[0m", "[23m"
+_SGR_REMNANT = re.compile(r"\[[0-9;]{0,4}m")
+# ...or its "[" (after a lone ESC, or ESC + one char, has been dropped): "%3m", "3m"
+_AFTER_BROKEN_ESC = re.compile(r"[!-/:-@\[-`{-~]?[0-9;]{0,3}m")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f]")
+
+
+def _clean(seg: str) -> str:
+    """A piece of story text between escape codes: SGR remnants and control
+    characters (other than line breaks) removed."""
+    if "[" in seg:
+        seg = _SGR_REMNANT.sub("", seg)
+    return _CONTROL.sub("", seg) if _CONTROL.search(seg) else seg
+
+
 def parse_styled(text: str):
     """Split out escape codes. Returns (plain text, per-character italic flags), the
     flags None when nothing is italic. Only SGR italic on (3), off (23) and reset (0
     or empty) matter; any other escape sequence is dropped."""
     if "\x1b" not in text:
+        text = _clean(text)
         return text, None
     out: list[str] = []
     flags: list[bool] = []
     italic = False
     pos = 0
     for m in ESCAPE_RE.finditer(text):
-        seg = text[pos:m.start()]
+        if m.start() < pos:              # inside a broken code's remains, already skipped
+            continue
+        seg = _clean(text[pos:m.start()])
         out.append(seg)
         flags.extend([italic] * len(seg))
         pos = m.end()
         code = m.group()
+        if not (code.startswith("\x1b[") or code.startswith("\x1b]")):
+            # a lone ESC (a glitch replaced its "["): drop the rest of the code too
+            rest = _AFTER_BROKEN_ESC.match(text, pos)
+            if rest is not None:
+                pos = rest.end()
+            continue
         if code.startswith("\x1b[") and code.endswith("m"):
             params = code[2:-1].split(";") if code[2:-1] else ["0"]
             for p in params:
@@ -63,7 +95,7 @@ def parse_styled(text: str):
                     italic = False
                 elif p == "3":
                     italic = True
-    seg = text[pos:]
+    seg = _clean(text[pos:])
     out.append(seg)
     flags.extend([italic] * len(seg))
     plain = "".join(out)

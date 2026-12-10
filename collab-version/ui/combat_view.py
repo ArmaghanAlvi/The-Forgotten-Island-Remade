@@ -26,10 +26,40 @@ ui.run(view) and ui.term are used here, and ui.scene_pane.scene if present.
 Between calls the combat box is the open overlay (ui.menus.set_open), so the
 UI keeps drawing it when it redraws in between (e.g. ui.log).
 
-    begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max)
+    begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None)
     choose(ui, can_run) -> "attack" | "block" | "heal" | "focus" | "run"
-    event(ui, who, kind, amount, hp)       returns after its animation
+    event(ui, who, kind, amount, hp, info=None)   returns after its animation
     end(ui, result, message)               win/fled: message, then fade out; lose: returns at once
+    enemy_panel() -> dict | None           the enemy half of the status box's panel (T12)
+    reset()                                forget the fight (TimeUp ended it)
+
+T12 (Step 5):
+  - "miss" (who = the target): the attacker slides over as for a hit, and a dim "miss"
+    appears by the target instead of a number. No flash, no HP change.
+  - "temperament" (who = "enemy", info = the new temperament): the enemy panel shows it,
+    highlighted for a moment. No animation in the box.
+  - enemy_info = {"temperament", "attack", "armor", "heal"} (T11). Without it the numbers
+    come from game.mechanics.ENEMIES[enemy] when that has the enemy.
+  - the enemy's focus_on amount is its stacked total; focus_off clears it. block_on's
+    amount is its block; Block shows in the panel only while it is up.
+  - "streak" (T12b; who = "enemy", info = "attack" | "block" | "heal", amount = the value
+    the enemy's next action of that type would have): the panel shows that value in the
+    Attack / Heal row (and Block while it is up), with a ▲ while it is above the base
+    value: enemy_info's attack / heal (or game.mechanics.ENEMIES'); for Block,
+    enemy_info["block"] if given, else the fight's first block_on amount. Only a kind
+    that has had a streak event can show a ▲. Back at the base value the ▲ goes. No
+    animation in the box.
+
+T12c:
+  - The player's HP bar always spans the true max (state.snapshot()["max_hp"], 20, or
+    player_max if larger) and its numbers read "17/20". While hunger caps HP
+    (snapshot hp_cap below max_hp) the bar's rightmost cells for the capped part are
+    CAP_COLOR (dark grey), and HP never shows above the cap. player_panel() gives the
+    status box's HP row for the player's half of the combat panel.
+  - The boss (enemy_info["boss"] True): its HP bar's color is its temperament's
+    (scene_pane.BOSS_PHASE_COLORS: Strong Willed FOCUS, Defensive BLOCK, Serene GOOD,
+    Aggressive BAD) instead of the 20% rule, and follows every "temperament" event.
+    Other enemies keep the 20% rule.
 
 All combat state lives in the module-level `_state`, reset by begin(). Every
 animation is stored with its start time, so whichever view is running (choose,
@@ -53,7 +83,7 @@ from dataclasses import dataclass, field
 from art.scenes import ground_style
 from ui.layout import Rect
 from ui.loop import Key, Mouse, Tween, View
-from ui.scene_pane import VALUE_COLORS
+from ui.scene_pane import BOSS_PHASE_COLORS, VALUE_COLORS
 from ui.term import BAD, BLACK, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, TEXT
 from ui.widgets import (Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip,
                         tooltip_lines, tooltip_width, wrap_text)
@@ -74,10 +104,16 @@ FADE_SECONDS = 0.6           # box fades to black, then the art fades back in
 FADE_STEPS = 8
 
 LOW_HP_FRACTION = 0.2        # bar is BAD at 20% of max or less
+CAP_COLOR = (62, 62, 62)     # the capped part of the player's HP bar (T12c), dark grey
 RUN_DISABLED = "You can't run from this fight"
 HINT = "1-5, arrows + Enter, or click"
 GROUND_CHAR = "▔"
 MAX_TIP_LINES = 3
+
+MISS_TEXT = "miss"
+TEMPERAMENT_SECONDS = 0.3    # a temperament change: just the panel highlight
+STREAK_SECONDS = 0.3         # a streak change (T12b): just the panel numbers
+STREAK_KINDS = ("attack", "block", "heal")
 
 ACTIONS = ["attack", "block", "heal", "focus", "run"]
 LABELS = {a: a.capitalize() for a in ACTIONS}
@@ -102,6 +138,24 @@ def bar_color(hp: float, max_hp: float):
     if max_hp <= 0:
         return BAD
     return GOOD if hp > LOW_HP_FRACTION * max_hp else BAD
+
+
+def capped_cells(cap: float | None, max_hp: float, width: int) -> int:
+    """How many of the bar's rightmost cells stand for HP above the cap (T12c): none
+    without a cap, at least one while the cap is below max."""
+    if cap is None or width <= 0 or max_hp <= 0 or cap >= max_hp:
+        return 0
+    return max(1, min(width, width - round(max(0.0, cap) / max_hp * width)))
+
+
+def boss_bar_color(temperament):
+    """The boss's HP bar color for its temperament (T12c), or None if it has none."""
+    return BOSS_PHASE_COLORS.get(temperament) if temperament else None
+
+
+def cap_of(snap: dict) -> tuple:
+    """(hp_cap, cap_reason) from a snapshot; (None, None) before T11 (no hp_cap)."""
+    return snap.get("hp_cap"), snap.get("cap_reason")
 
 
 def bar_cells(value: float, max_hp: float, width: int) -> int:
@@ -373,6 +427,7 @@ class Side:
     floats: list = field(default_factory=list)
     bar: Tween | None = None
     focus_amount: float = 0                     # from the last focus_on event
+    block_amount: float = 0                     # from the last block_on event (T12)
 
     # ---- what to draw -----------------------------------------------------------------
     def state_color(self):
@@ -426,10 +481,15 @@ class Side:
             if hp is not None:
                 self.set_hp(hp, now)
             return EVENT_SECONDS
+        if kind == "miss":                    # T12: no flash, no HP change
+            self.floats.append(Float(MISS_TEXT, DIM, now))
+            return EVENT_SECONDS
         if kind in ("block_on", "focus_on"):
             mode = kind[:-3]
             if mode == "focus":
                 self.focus_amount = amount or 0
+            else:
+                self.block_amount = amount or 0
             if mode in self.modes:
                 self.modes.remove(mode)
             self.modes.append(mode)
@@ -438,14 +498,42 @@ class Side:
             mode = kind[:-4]
             if mode in self.modes:
                 self.modes.remove(mode)
+            if mode == "block":
+                self.block_amount = 0
             return STATE_SECONDS
         return 0.0
 
 
+def enemy_numbers(name: str, info: dict | None) -> dict:
+    """{"temperament", "attack", "armor", "heal", "block"} for the enemy panel: enemy_info
+    (T11) as given, else what game.mechanics.ENEMIES has for this enemy (no temperament).
+    "block" is only the base for a Block streak (T12b): enemy_info's if it has one, else
+    None (the table's block is the opening block, not what a block action gives)."""
+    if info:
+        out = {k: info.get(k) for k in ("temperament", "attack", "armor", "heal", "block")}
+        out["boss"] = bool(info.get("boss"))       # T12c
+        return out
+    try:
+        from game.mechanics import ENEMIES
+        e = ENEMIES.get(name)
+    except ImportError:
+        e = None
+    if e is None:
+        return {"temperament": None, "attack": None, "armor": None, "heal": None, "block": None,
+                "boss": False}
+    return {"temperament": None, "attack": getattr(e, "atk", None),
+            "armor": getattr(e, "armor", None), "heal": getattr(e, "heal", None), "block": None,
+            "boss": False}
+
+
 class CombatState:
     def __init__(self, enemy: str = "", enemy_hp: float = 0, enemy_max: float = 0,
-                 player_hp: float = 0, player_max: float = 0) -> None:
+                 player_hp: float = 0, player_max: float = 0, enemy_info: dict | None = None) -> None:
         self.enemy = enemy or ""
+        self.info = enemy_numbers(self.enemy, enemy_info)   # T12: the enemy panel
+        self.temperament_at: float | None = None            # when it last changed
+        self.streak: dict = {}                              # T12b: kind -> next action's value
+        self.first_block: float | None = None               # the first block_on amount (a base)
         self.player = Side("@", float(player_hp), float(player_max))
         self.foe = Side(enemy_symbol(enemy), float(enemy_hp), float(enemy_max))
         self.group: ButtonGroup | None = None
@@ -453,6 +541,7 @@ class CombatState:
         self.active = False
         self.scene: str | None = None            # ground color
         self.stats_fn = None                      # () -> combat_stats dict (T10)
+        self.cap_fn = None                        # () -> (hp_cap, cap_reason) (T12c)
         self.slide: tuple[str, float] | None = None   # (attacker "player" | "enemy", start)
 
     def side(self, who: str) -> Side:
@@ -481,15 +570,89 @@ class CombatState:
 _state = CombatState()
 
 
+def enemy_panel(st: "CombatState | None" = None, now: float | None = None) -> dict | None:
+    """What the enemy half of the status box shows (T12), or None before the first fight
+    (after a fight it keeps showing that fight's last numbers, e.g. while end() fades):
+    name, temperament (+ temperament_at), hp (the value the numbers show, so it changes
+    when the hit lands), max_hp, attack, armor, heal, focus (stacked total, 0 when not
+    focused), block (None unless it is up)."""
+    st = st or _state
+    if not st.enemy:
+        return None
+    foe = st.foe
+    hp = foe.hp_at(now) if now is not None else foe.hp
+    out = {
+        "name": st.enemy, "boss": bool(st.info.get("boss")),
+        "temperament": st.info.get("temperament"),
+        "temperament_at": st.temperament_at,
+        "hp": hp, "max_hp": foe.max_hp,
+        "attack": st.info.get("attack"), "armor": st.info.get("armor"),
+        "heal": st.info.get("heal"),
+        "focus": foe.focus_amount if "focus" in foe.modes else 0,
+        "block": foe.block_amount if "block" in foe.modes else None,
+    }
+    # T12b: streaks. "<kind>_up" is True while the shown value is above the base.
+    for kind in STREAK_KINDS:
+        base = st.info.get(kind)
+        if kind == "block" and base is None:
+            base = st.first_block
+        if kind in st.streak and (kind != "block" or out["block"] is not None):
+            out[kind] = st.streak[kind]
+        value = out.get(kind)
+        out[kind + "_up"] = (kind in st.streak and value is not None and base is not None
+                             and value > base)
+    return out
+
+
+def player_cap(st: "CombatState | None" = None) -> tuple:
+    """(cap, reason) for the player's HP right now (T12c): the state's hp_cap and
+    cap_reason, read live (hunger can rise during a fight); cap None when not below max."""
+    st = st or _state
+    cap, reason = cap_of({}) if st.cap_fn is None else st.cap_fn()
+    if cap is not None and cap >= st.player.max_hp:
+        cap = None
+    return cap, reason
+
+
+def player_panel(st: "CombatState | None" = None, now: float | None = None) -> dict | None:
+    """The player's HP row in the combat panel (T12c): {"hp", "max_hp", "hp_cap",
+    "cap_reason"} for scene_pane.hp_pieces ("HP 17/20 -3 [Hungry]"), hp as the numbers
+    show it (never above the cap). None before the first fight."""
+    st = st or _state
+    if not st.enemy:
+        return None
+    side = st.player
+    cap, reason = player_cap(st)
+    hp = side.hp_at(now) if now is not None else side.hp
+    if cap is not None:
+        hp = min(hp, cap)
+    return {"hp": hp, "max_hp": side.max_hp,
+            "hp_cap": cap if cap is not None else side.max_hp, "cap_reason": reason}
+
+
+def reset() -> None:
+    """Forget the running fight (TerminalUI calls this when TimeUp ends it)."""
+    _state.active = False
+    _state.slide = None
+
+
 # ---------------------------------------------------------------------------------------
 #                                       Drawing
 # ---------------------------------------------------------------------------------------
-def _draw_bar(term, x: int, y: int, width: int, side: Side, now: float) -> None:
-    filled = bar_cells(side.shown_hp(now), side.max_hp, width)
-    hp = side.hp_at(now)
-    color = bar_color(hp, side.max_hp)
+def _draw_bar(term, x: int, y: int, width: int, side: Side, now: float,
+              cap: float | None = None, color=None) -> None:
+    """An HP bar and its "hp/max" numbers. cap (T12c): the rightmost capped_cells are
+    CAP_COLOR and HP shows no higher than the cap. color: instead of the 20% rule."""
+    hp, shown = side.hp_at(now), side.shown_hp(now)
+    capped = capped_cells(cap, side.max_hp, width)
+    if capped:
+        hp, shown = min(hp, cap), min(shown, cap)
+    filled = min(bar_cells(shown, side.max_hp, width), width - capped)
+    color = color or bar_color(hp, side.max_hp)
     term.put(x, y, "█" * filled, color, BLACK)
-    term.put(x + filled, y, "░" * (width - filled), DIM, BLACK)
+    term.put(x + filled, y, "░" * (width - filled - capped), DIM, BLACK)
+    if capped:
+        term.put(x + width - capped, y, "█" * capped, CAP_COLOR, BLACK)
     term.put(x + width + 1, y, f"{fmt_num(hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
 
 
@@ -539,8 +702,9 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
     e_sym = ex + bar_w // 2
 
     if lay.bar_y >= a.y:
-        _draw_bar(term, px, lay.bar_y, bar_w, st.player, now)
-        _draw_bar(term, ex, lay.bar_y, bar_w, st.foe, now)
+        _draw_bar(term, px, lay.bar_y, bar_w, st.player, now, cap=player_cap(st)[0])
+        foe_color = boss_bar_color(st.info.get("temperament")) if st.info.get("boss") else None
+        _draw_bar(term, ex, lay.bar_y, bar_w, st.foe, now, color=foe_color)
     if lay.label_y is not None and lay.label_y >= a.y:
         term.put(px, lay.label_y, "You", DIM, BLACK)
         name = st.title()[: bar_w + 1 + num_w]
@@ -698,16 +862,23 @@ class EndView(View):
 # ---------------------------------------------------------------------------------------
 #                                 Public API (T4 calls these)
 # ---------------------------------------------------------------------------------------
-def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max) -> None:
+def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None) -> None:
     from ui import menus
 
     global _state
-    _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max)
+    state = getattr(ui, "state", None)
+    snap = {}
+    if state is not None and hasattr(state, "snapshot"):
+        snap = state.snapshot()
+    # T12c: the bar spans the true max (20), whatever cap player_max may carry
+    top = max(float(player_max or 0), float(snap.get("max_hp") or 0))
+    _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, top, enemy_info)
     _state.active = True
     _state.scene = getattr(getattr(ui, "scene_pane", None), "scene", None)
-    state = getattr(ui, "state", None)
     if state is not None:
         _state.stats_fn = lambda: stats_for(state)
+        if hasattr(state, "snapshot"):
+            _state.cap_fn = lambda: cap_of(state.snapshot())
     st = _state
     menus.set_open(ui, _OpenCombat(st))      # stays drawn between combat calls
 
@@ -728,12 +899,29 @@ def choose(ui, can_run) -> str:
     return ui.run(ChooseView(st))
 
 
-def event(ui, who, kind, amount=0, hp=None) -> None:
-    """damage / blocked (T10c): the attacker (the other side) slides over first; the
-    flash, the "-X" or "blocked" and the HP change land when it gets there."""
+def event(ui, who, kind, amount=0, hp=None, info=None) -> None:
+    """damage / blocked / miss (T10c, T12): the attacker (the other side) slides over
+    first; the flash, the "-X", "blocked" or "miss" and the HP change land when it
+    gets there. temperament (T12): the enemy panel shows `info`."""
     st = _state
     side = st.side(who)
-    if kind in ("damage", "blocked"):
+    if who == "enemy" and kind == "block_on" and st.first_block is None:
+        st.first_block = amount or 0             # a base for the Block streak (T12b)
+    if kind == "streak":
+        def start(now):
+            if who == "enemy" and info in STREAK_KINDS:
+                st.streak[info] = amount
+            return STREAK_SECONDS
+        ui.run(TimedView(st, start))
+        return
+    if kind == "temperament":
+        def start(now):
+            st.info["temperament"] = info
+            st.temperament_at = now
+            return TEMPERAMENT_SECONDS
+        ui.run(TimedView(st, start))
+        return
+    if kind in ("damage", "blocked", "miss"):
         attacker = "enemy" if who == "player" else "player"
 
         def start(now):

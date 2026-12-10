@@ -7,6 +7,10 @@ on the right). Each round: wait for the letter, press Enter / Space or click
 inside the box, then Continue. Try pressing too early or not at all, too.
 When it exits it prints each round's result and reaction time.
 Ctrl-C quits early and still prints the rounds played so far.
+
+T12: the last two rounds are played with sanity_miss=True (as the game does at low
+sanity): an on-time press still misses, the letter blinks away, the box says
+"You...missed?" and the result is "missed".
 """
 
 import sys
@@ -28,11 +32,15 @@ ROUNDS = [
     ("fish", "turtle", 2.5),
     ("hunt", "boar", 1.0),
     ("hunt", "duck", 4.0),
+    ("hunt", "deer", 2.0, True),        # T12: sanity misses
+    ("fish", "salmon", 1.5, True),
 ]
 
 
 def result_text(kind, animal, result):
     """The same messages game.mechanics.hunt() passes to hunt_result (minus the hunger changes)."""
+    if result == "missed":
+        return "You...missed?"
     if result == "late":
         return f"You missed!\nThe {animal} got away."
     if result == "early":
@@ -113,10 +121,12 @@ def main():
     try:
         with Terminal() as term:
             ui = StandInUI(term)
-            for n, (kind, animal, delay) in enumerate(ROUNDS, 1):
+            for n, (kind, animal, delay, *miss) in enumerate(ROUNDS, 1):
+                sanity_miss = bool(miss and miss[0])
                 ui.log("")
-                ui.log(f"Round {n} of {len(ROUNDS)}: {kind}, {animal}, delay {delay:g} s")
-                view = hunt_view.play(ui, kind, animal, delay, HUNT_WINDOW)
+                ui.log(f"Round {n} of {len(ROUNDS)}: {kind}, {animal}, delay {delay:g} s"
+                       + (" (sanity miss: an on-time press misses)" if sanity_miss else ""))
+                view = hunt_view.play(ui, kind, animal, delay, HUNT_WINDOW, sanity_miss=sanity_miss)
                 played.append((kind, animal, view.result, view.reaction))
                 hunt_view.hunt_result(ui, result_text(kind, animal, view.result))
                 ui.log(f"Result: {view.result}")
@@ -126,7 +136,7 @@ def main():
     print(f"Hunt demo: {len(played)} of {len(ROUNDS)} rounds played (window {HUNT_WINDOW[0]:g}-{HUNT_WINDOW[1]:g} s)")
     for i, (kind, animal, result, reaction) in enumerate(played, 1):
         rt = "-" if reaction is None else f"{reaction:.3f} s"
-        print(f"  {i}. {kind:<4} {animal:<7} {result:<5}  reaction: {rt}")
+        print(f"  {i}. {kind:<4} {animal:<7} {result:<6}  reaction: {rt}")
 
 
 if __name__ == "__main__":

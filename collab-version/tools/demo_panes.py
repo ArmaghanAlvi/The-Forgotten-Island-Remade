@@ -11,6 +11,12 @@ hunt or combat views):
 
 Pass --reset to jump straight to the two day_reset runs.
 
+Pass --blotches for the sanity blotches (T12) on a shortened timer: Unstable (1-3
+blotches, 4 s, at most 20% of the right half) about every 12 s, then Fractured (3-5
+blotches, 7 s, at most 60%) about every 10 s, over the art, the status box and an
+open menu. In the game they come about every 75 and 40 seconds (+-10%, T12c); the
+demo can't keep that ratio, since a Fractured burst lasts 7 s.
+
 The Inventory button (or "i") and the mouse wheel on the story work during the
 pauses. Ctrl-C quits and leaves the terminal clean.
 """
@@ -22,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from art.scenes import SCENES  # noqa: E402
 from game.state import GameState  # noqa: E402
-from ui.tui import TerminalUI, _TimerView  # noqa: E402
+from ui.scene_pane import sanity_word  # noqa: E402
+from ui.tui import SANITY_BLOTCHES, BlotchLevel, SanityBlotches, TerminalUI, _TimerView  # noqa: E402
 
 SCENE_ORDER = ["beach", "forest", "mysterious_forest", "tribe_camp", "village",
                "cave", "volcano", "unknown_beach", "ocean"]
@@ -45,6 +52,59 @@ ENDING_BANNER = r"""
 DEMO_STATS = {"attack": 2, "block": 2, "heal": 2, "focus": 2, "armor": 2,
               "gear": [{"slot": "Weapon", "name": "Wooden Spear", "effect": "2 attack"},
                        {"slot": "Armor", "name": "Turtle Shell Armor", "effect": "2 armor"}]}
+DEMO_ENEMY = {"name": "wolf", "temperament": "Aggressive", "temperament_at": None, "hp": 7,
+              "max_hp": 7, "attack": 2, "armor": 0, "heal": 0, "focus": 1, "block": None}
+
+# --blotches: the levels' own sizes and windows, on a much shorter timer
+DEMO_TIMER = {"Unstable": (12.0, 1.2), "Fractured": (10.0, 1.0)}   # (every, jitter): +-10%
+
+
+class DemoState(GameState):
+    """GameState with a sanity level the demo sets (state.sanity_level() is T11's)."""
+
+    LEVEL_SANITY = {"Sane": 20, "Fraying": 13, "Unstable": 8, "Fractured": 3}
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.demo_level = "Sane"
+
+    def sanity_level(self):
+        return self.demo_level
+
+    def snapshot(self):
+        s = super().snapshot()
+        n = self.LEVEL_SANITY.get(self.demo_level, 20)
+        s.update(sanity=n, sanity_word=sanity_word(n))
+        return s
+
+
+def blotches_demo(ui, state):
+    """Both levels of the sanity blotches on a shortened timer."""
+    levels = {k: BlotchLevel(DEMO_TIMER[k][0], DEMO_TIMER[k][1], v.count, v.window, v.cap)
+              for k, v in SANITY_BLOTCHES.items()}
+    ui.blotches = SanityBlotches(ui, levels)
+    ui.set_scene("forest")
+    ui.log("Sanity blotches (T12), on a shortened timer.")
+    ui.log("Sane: nothing.")
+    pause(ui, 3.0)
+    state.demo_level = "Unstable"
+    ui.log("Unstable: 1-3 blotches every ~12 s here (~75 s in the game), each burst 4 s, "
+           "never more than 20% of the right half.")
+    pause(ui, 28.0)
+    state.demo_level = "Fractured"
+    ui.log("Fractured: 3-5 blotches every ~10 s here (~40 s in the game), each burst 7 s, "
+           "never more than 60%. They cover any open box too.")
+    from ui import menus
+    menus.set_open(ui, menus.MenuView(ui, "Actions", ["Rest", "Hunt", "Manage resources"]))
+    pause(ui, 30.0)
+    menus.discard_open(ui)
+    ui.log("A death: no blotches while it fades.")
+    ui.death()
+    ui.set_scene("beach")
+    pause(ui, 12.0)
+    state.demo_level = "Sane"
+    ui.log("Back to Sane: they stop.")
+    pause(ui, 3.0)
 
 
 def day_reset_demo(ui, state):
@@ -78,11 +138,15 @@ def pause(ui, seconds):
 
 
 def main():
-    state = GameState()
+    state = DemoState()
     ui = TerminalUI()
     ui.start(state)
     try:
         ui.set_scene("beach")
+        if "--blotches" in sys.argv[1:]:
+            blotches_demo(ui, state)
+            ui.wait_continue("Quit")
+            return
         if "--reset" in sys.argv[1:]:
             day_reset_demo(ui, state)
             ui.wait_continue("Quit")
@@ -152,13 +216,15 @@ def main():
         pause(ui, 1.2)
 
         # ---- freeze / unfreeze -------------------------------------------
-        ui.log("Freeze: during a fight the status box shows the Combat stats panel.")
-        ui.scene_pane.freeze(stats=lambda: dict(DEMO_STATS, focused=False))
+        ui.log("Freeze: during a fight the status box shows the Combat stats panel, "
+               "split: you on the left, the enemy on the right (T12).")
+        ui.scene_pane.freeze(stats=lambda: dict(DEMO_STATS, focused=False),
+                             enemy=lambda now: DEMO_ENEMY)
         pause(ui, 1.0)
-        ui.log("  (the fight changes HP, armor and insanity while it is frozen)")
+        ui.log("  (the fight changes HP, armor and hunger while it is frozen)")
         state.hp -= 5
         state.armor, state.armor_name = 2, "Turtle Shell Armor"
-        state.insanity += 3
+        state.hunger += 3
         pause(ui, 2.0)
         ui.scene_pane.unfreeze()
         ui.log("  Unfrozen: everything the fight changed flashes once.")

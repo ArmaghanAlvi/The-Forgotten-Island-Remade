@@ -57,6 +57,25 @@ Step 4 (T10):
     as after death().
   - during a fight the status box shows the Combat stats panel (ui.scene_pane), with
     numbers from ui.combat_view.panel_stats().
+
+Step 5 (T12):
+  - the live clock: while an overlay view runs (a view that draws its own box: menus,
+    story choices, notices, the hunt and its result, combat), state.advance_minutes(1)
+    is called once per real second (ui.clock(), so the too-small pause doesn't count;
+    whole seconds, the remainder carries over to the next such view). Never during
+    story lines, dots, wait_continue, fades (views with uses_dim), rest, death or
+    day_reset, and never with FI_TEST_FAST. When it returns a reason the view ends,
+    the screen is cleaned up (no open box, no dims, the fight forgotten, the status box
+    unfrozen) and TimeUp(reason) (game.state.TimeUp; time_up_class()) is raised out of
+    the UI call.
+  - hunt(..., sanity_miss=False) may return "missed"; combat_begin(..., enemy_info=None)
+    and combat_event(..., info=None) pass the enemy's numbers and the new "miss" and
+    "temperament" events to ui.combat_view; the status box's combat panel is split
+    (player | enemy).
+  - sanity blotches (SanityBlotches): while the right half shows, Unstable and
+    Fractured sanity bring short bursts of dark grey and black blotches over the whole
+    right half (art, status box, any box), read from state.sanity_level() every frame.
+    Never during fades, death, day_reset, ending mode or the too-small pause.
 """
 
 from __future__ import annotations
@@ -65,6 +84,7 @@ import math
 import os
 import random
 import time
+from dataclasses import dataclass
 
 from game.state import AUTO_SPEED
 from game.ui_api import GameUI
@@ -107,6 +127,48 @@ BLOTCH_MAX = 5.5         # never longer than this
 BLOTCH_FPS = 15
 BLOTCH_CAP = 2400        # cells changed per frame, in reading order (runs of one grey: ~1 byte each)
 _BLACK = (0, 0, 0)
+
+
+# sanity blotches (T12)
+@dataclass(frozen=True)
+class BlotchLevel:
+    every: float             # seconds between bursts...
+    jitter: float            # ...plus or minus up to this
+    count: tuple             # (fewest, most) blotches in a burst
+    window: float            # seconds a burst lasts
+    cap: float               # never more than this share of the right half is covered
+
+
+SANITY_BLOTCHES = {
+    # T12c: about every 75 s and 40 s, randomized by +-10%
+    "Unstable": BlotchLevel(every=75.0, jitter=7.5, count=(1, 3), window=4.0, cap=0.20),
+    "Fractured": BlotchLevel(every=40.0, jitter=4.0, count=(3, 5), window=7.0, cap=0.60),
+}
+SANITY_FILL = (0.5, 0.9)       # a burst's planned peak: this share of its level's cap
+SANITY_STEPS = ((0.0, (58, 58, 58)), (0.7, (32, 32, 32)), (1.5, (0, 0, 0)))  # rows inside the edge -> color
+SANITY_EDGE_NOISE = 0.35       # ragged edges: each cell's edge moves by up to this many rows
+SANITY_LATE_START = (0.08, 0.3)   # staggered: the other blotches start this share into the window
+SANITY_EARLY_END = (0.7, 0.92)    # ...and all but one end this share into it
+SANITY_CELL_BUDGET = 260       # cells changed per frame (keeps a frame small)
+SANITY_RESUME = 1.5            # after a fade / death / day_reset, no burst for this long
+SANITY_SEED = 0x5A17           # the blotches' own Random (never the game's)
+
+
+def time_up_class():
+    """game.state.TimeUp (T11), or a stand-in with the same shape until it exists."""
+    try:
+        from game.state import TimeUp
+    except ImportError:
+        return _TimeUp
+    return TimeUp
+
+
+class _TimeUp(Exception):
+    """Stand-in for game.state.TimeUp before T11 is merged."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def auto_wait(text: str, delay: float) -> float:
@@ -237,19 +299,26 @@ class _Frame(View):
     """Wraps every view ui.run() shows: resizes, the too-small pause, the story
     wheel and the Inventory button are handled here before the view sees events."""
 
-    def __init__(self, ui: "TerminalUI", inner: View) -> None:
+    def __init__(self, ui: "TerminalUI", inner: View, live: bool = False) -> None:
         self.ui = ui
         self.inner = inner
+        self.live = live                # the live clock runs while this view does (T12)
+        self.clock_last = None
+        self.time_up = None             # the reason advance_minutes gave, if it did
 
     @property
     def done(self):
-        return self.inner.done
+        return self.inner.done or self.time_up is not None
 
     @property
     def result(self):
         return self.inner.result
 
     def tick(self, now: float) -> None:
+        if self.live and self.time_up is None:
+            self.time_up = self.ui._advance_clock(self, now)
+            if self.time_up is not None:
+                return
         self.inner.tick(now)
 
     def draw(self, term, rect, now: float) -> None:
@@ -406,6 +475,224 @@ class _BlotchLayer:
             term.put(r.x + x, r.y + y, ch, fg, bg, bold=bool(attrs & 1), italic=bool(attrs & 2))
 
 
+# --------------------------------------------------------------------------
+# Sanity blotches (T12)
+# --------------------------------------------------------------------------
+
+def sanity_level_of(state) -> str:
+    """state.sanity_level() (T11), or the level for the snapshot's sanity until it exists."""
+    if state is None:
+        return "Sane"
+    fn = getattr(state, "sanity_level", None)
+    if callable(fn):
+        return fn()
+    from ui.scene_pane import sanity_of
+    try:
+        return sanity_of(state.snapshot())[0]
+    except Exception:          # noqa: BLE001 - a half-built state: no blotches
+        return "Sane"
+
+
+def _reach(ang: float, p1: float, p2: float) -> float:
+    """A blotch's lumpy outline: how far it reaches in this direction (0.54 .. 1.46)."""
+    return 1 + 0.28 * math.sin(3 * ang + p1) + 0.18 * math.sin(5 * ang + p2)
+
+
+class Blotch:
+    """One blotch of a burst, in cells of a w x h area. It grows from nothing at
+    `start` to `radius` (rows; columns count half, as cells are tall) halfway through
+    its life and shrinks back to nothing at `end`. cells: (y, x, edge) for every cell
+    it can ever cover; a cell is covered while radius_at(t) >= edge, darker the
+    further inside the edge it is (SANITY_STEPS)."""
+
+    def __init__(self, cx: float, cy: float, radius: float, start: float, end: float,
+                 p1: float, p2: float, noise_seed: int) -> None:
+        self.cx, self.cy = cx, cy
+        self.radius = radius
+        self.start, self.end = start, end
+        self.p1, self.p2 = p1, p2
+        self.noise_seed = noise_seed
+        self.cells: list = []
+
+    def radius_at(self, t: float) -> float:
+        if t <= self.start or t >= self.end or self.end <= self.start:
+            return 0.0
+        u = (t - self.start) / (self.end - self.start)
+        return self.radius * math.sin(math.pi * u) ** 0.6
+
+    def build(self, w: int, h: int) -> None:
+        rng = random.Random(self.noise_seed)
+        far = self.radius * 1.46 + SANITY_EDGE_NOISE + 1
+        cells = []
+        for y in range(max(0, int(self.cy - far)), min(h, int(self.cy + far) + 2)):
+            dy = y - self.cy
+            for x in range(max(0, int(self.cx - 2 * far)), min(w, int(self.cx + 2 * far) + 2)):
+                dx = (x - self.cx) / 2
+                d = math.hypot(dx, dy)
+                edge = d / _reach(math.atan2(dy, dx), self.p1, self.p2)
+                edge += rng.uniform(-SANITY_EDGE_NOISE, SANITY_EDGE_NOISE)
+                if edge <= self.radius:
+                    cells.append((y, x, edge))
+        self.cells = cells
+
+
+def burst_cover(blotches, t: float) -> dict:
+    """{(y, x): SANITY_STEPS index} for a burst `t` seconds after it started: where
+    blotches overlap, the darker one wins."""
+    out: dict = {}
+    for b in blotches:
+        r = b.radius_at(t)
+        if r <= 0:
+            continue
+        for y, x, edge in b.cells:
+            depth = r - edge
+            if depth < 0:
+                continue
+            k = 0
+            for j, (at, _c) in enumerate(SANITY_STEPS):
+                if depth >= at:
+                    k = j
+            key = (y, x)
+            if out.get(key, -1) < k:
+                out[key] = k
+    return out
+
+
+def peak_cover(blotches) -> int:
+    """How many cells the burst could ever cover at once (every blotch at full size)."""
+    seen = set()
+    for b in blotches:
+        seen.update((y, x) for y, x, _e in b.cells)
+    return len(seen)
+
+
+def plan_burst(level: str, w: int, h: int, rng: random.Random, levels=None) -> list[Blotch]:
+    """The blotches of one burst at `level` in a w x h area (its own coordinates).
+    Their count, sizes, places and staggered timing come from rng; the sizes are
+    planned for SANITY_FILL of the level's cap and then shrunk until even all of them
+    at full size at once cover at most `cap` of the area."""
+    cfg = (levels or SANITY_BLOTCHES).get(level)
+    if cfg is None or w <= 0 or h <= 0:
+        return []
+    n = rng.randint(*cfg.count)
+    area = w * h
+    target = rng.uniform(*SANITY_FILL) * cfg.cap * area
+    weights = [rng.uniform(0.6, 1.4) for _ in range(n)]
+    total = sum(weights)
+    win = cfg.window
+    first = rng.randrange(n)            # starts at once
+    last = rng.randrange(n)             # lasts the whole window
+    blotches = []
+    for i, wt in enumerate(weights):
+        radius = math.sqrt(target * wt / total / (2 * math.pi))
+        start = 0.0 if (i == first or n == 1) else rng.uniform(*SANITY_LATE_START) * win
+        end = win if (i == last or n == 1) else rng.uniform(*SANITY_EARLY_END) * win
+        blotches.append(Blotch(rng.uniform(0.12, 0.88) * (w - 1), rng.uniform(0.12, 0.88) * (h - 1),
+                               radius, start, end, rng.uniform(0, 2 * math.pi),
+                               rng.uniform(0, 2 * math.pi), rng.randrange(1 << 30)))
+    limit = cfg.cap * area
+    for _ in range(20):
+        for b in blotches:
+            b.build(w, h)
+        got = peak_cover(blotches)
+        if got <= limit:
+            break
+        scale = math.sqrt(limit / got) * 0.95
+        for b in blotches:
+            b.radius *= scale
+    return blotches
+
+
+class SanityBlotches:
+    """The ambient blotches (T12): a layer drawn last on every frame, over the whole
+    right half. Each frame reads the sanity level; at Unstable or Fractured a burst
+    comes about every SANITY_BLOTCHES[level].every seconds (randomized by jitter),
+    using the UI's clock. While the UI says they're not allowed (fades, death,
+    day_reset, ending mode, the too-small pause, the black right half) nothing is drawn,
+    a running burst is dropped, and the next one waits SANITY_RESUME after that ends.
+    At most SANITY_CELL_BUDGET cells change per frame, in reading order."""
+
+    def __init__(self, ui, levels=None, seed: int = SANITY_SEED) -> None:
+        self.ui = ui
+        self.levels = levels or SANITY_BLOTCHES
+        self.rng = random.Random(seed)
+        self.level = None
+        self.next_at = None
+        self.resume_at = None
+        self.burst = None                # (t0, rect, blotches, window)
+        self.shown: dict = {}            # (y, x) -> SANITY_STEPS index, relative to rect
+        self.rect = None
+        self.last_now = None
+        self.bursts = 0                  # how many have started (for tests and demos)
+        self.max_cover = 0               # the most cells shown at once (for tests)
+
+    def interval(self, cfg) -> float:
+        return max(0.5, cfg.every + self.rng.uniform(-cfg.jitter, cfg.jitter))
+
+    def allowed(self) -> bool:
+        return self.ui._blotches_allowed()
+
+    def _drop(self) -> None:
+        self.burst = None
+        self.shown = {}
+
+    def step(self, now: float, level: str | None, rect, allowed: bool) -> None:
+        """Advance to `now`: schedule, start or end a burst, move the shown cells toward it."""
+        if not allowed or rect is None:
+            if self.burst is not None or self.shown:
+                self._drop()
+            self.resume_at = now + SANITY_RESUME
+            return
+        cfg = self.levels.get(level)
+        if cfg is None:                  # Sane, Fraying (or Gone): nothing, and no schedule
+            self._drop()
+            self.level, self.next_at = None, None
+            return
+        if level != self.level:
+            due = now + self.interval(cfg)
+            self.next_at = due if self.next_at is None else min(self.next_at, due)
+            self.level = level
+        if rect != self.rect:
+            self._drop()
+            self.rect = rect
+        if self.burst is None and now >= self.next_at and (self.resume_at is None or now >= self.resume_at):
+            blotches = plan_burst(level, rect.w, rect.h, self.rng, self.levels)
+            self.burst = (now, rect, blotches, cfg.window)
+            self.next_at = now + self.interval(cfg)
+            self.bursts += 1
+        target = {}
+        if self.burst is not None:
+            t0, _r, blotches, window = self.burst
+            if now - t0 >= window:
+                self.burst = None
+            else:
+                target = burst_cover(blotches, now - t0)
+        changes = [c for c in self.shown if c not in target]
+        changes += [c for c, k in target.items() if self.shown.get(c) != k]
+        if changes:
+            changes.sort()
+            for c in changes[:SANITY_CELL_BUDGET]:
+                k = target.get(c)
+                if k is None:
+                    self.shown.pop(c, None)
+                else:
+                    self.shown[c] = k
+        self.max_cover = max(self.max_cover, len(self.shown))
+
+    def __call__(self, term, now: float) -> None:
+        allowed = self.allowed()
+        rect = self.ui._right() if allowed else None
+        if now != self.last_now:
+            self.last_now = now
+            level = sanity_level_of(self.ui.state) if allowed else None
+            self.step(now, level, rect, allowed)
+        if not allowed or rect is None or rect != self.rect:
+            return
+        for (y, x), k in self.shown.items():
+            color = SANITY_STEPS[k][1]
+            term.put(rect.x + x, rect.y + y, " ", color, color)
+
+
 class _UntilDone(View):
     """Runs frames until `layer.done` (the frames themselves are drawn by the layer)."""
 
@@ -448,6 +735,9 @@ class TerminalUI(GameUI):
         self._fade_active = 0           # > 0 while a set_dim fade runs
         self._right_layer = None        # day_reset: (term, rect, now) drawn instead of the right half
         self._resets = 0                # day_reset count (seeds the crack)
+        self._quiet = 0                 # > 0 during death(), day_reset() and rest(): no blotches (T12)
+        self._clock_carry = 0.0         # the live clock's leftover fraction of a second (T12)
+        self.blotches = SanityBlotches(self)
 
     # ---- lifecycle ------------------------------------------------------------
 
@@ -540,6 +830,56 @@ class TerminalUI(GameUI):
     def _layer_top(self, term, now: float) -> None:
         if not self._ending and not self.layout.too_small and self._right_layer is None:
             self.scene_pane.draw_panel(term, now)
+        self.blotches(term, now)         # over everything in the right half (T12)
+
+    def _blotches_allowed(self) -> bool:
+        """Sanity blotches may show: the right half is there and nothing is fading,
+        dying or resetting."""
+        lay = self.layout
+        return (self.state is not None and lay is not None and not lay.too_small
+                and lay.right is not None and not self._ending and not self._dark
+                and self._right_layer is None and not self._fade_active and not self._quiet)
+
+    # ---- the live clock (T12) ------------------------------------------------
+
+    def _advance_clock(self, frame: "_Frame", now: float):
+        """One frame of a live view: whole real seconds since the last frame (plus the
+        carried remainder) become state.advance_minutes(1) calls. Returns the first
+        reason one gives ("midnight" / "starved"), else None."""
+        if frame.clock_last is None:
+            frame.clock_last = now
+            return None
+        self._clock_carry += max(0.0, now - frame.clock_last)
+        frame.clock_last = now
+        advance = getattr(self.state, "advance_minutes", None)
+        if advance is None:
+            self._clock_carry %= 1.0
+            return None
+        while self._clock_carry >= 1.0:
+            self._clock_carry -= 1.0
+            reason = advance(1)
+            if reason:
+                self._clock_carry = 0.0
+                return reason
+        return None
+
+    def _end_for_time_up(self) -> None:
+        """TimeUp ended the running view: leave nothing behind (no open box, no dims,
+        no fight, no frozen status box, no Continue button)."""
+        from ui import combat_view, menus
+        menus.discard_open(self)
+        combat_view.reset()
+        if self.scene_pane is not None:
+            self.scene_pane.close_inventory()
+            if self.scene_pane.frozen:
+                self.scene_pane.unfreeze()
+        self.story_pane.waiting = False
+        self.story_pane.hide_continue()
+        self._inventory_enabled = True
+        self.term.clear_dims()
+        if self._dark and self._right() is not None:
+            self.term.set_dim(self._right(), 0.0)
+        self._render()
 
     def layers(self, extra=None) -> list:
         return [self._layer_main] + list(extra or []) + [self._layer_top]
@@ -576,16 +916,25 @@ class TerminalUI(GameUI):
     # ---- helpers for the overlay modules -----------------------------------
 
     def run(self, view: View, discard_input: bool = False, fps: int = 30):
+        """Runs `view` in the overlay. T12: if it is an overlay view (it draws its own
+        box and doesn't fade), the live clock runs meanwhile; if that reaches midnight
+        or starvation, the view ends, the screen is cleaned up and TimeUp is raised."""
         covers = not getattr(view, "keeps_overlay", False)
         dims = bool(getattr(view, "uses_dim", False))
+        live = covers and not dims and not self._fast and not self._quiet
+        frame = _Frame(self, view, live)
         self._overlay_view_depth += covers
         self._fade_active += dims
         try:
-            return loop.run_view(self.term, _Frame(self, view), self.overlay_rect, self.layers(),
-                                 discard_input=discard_input, fps=fps, clock=self.clock)
+            result = loop.run_view(self.term, frame, self.overlay_rect, self.layers(),
+                                   discard_input=discard_input, fps=fps, clock=self.clock)
         finally:
             self._overlay_view_depth -= covers
             self._fade_active -= dims
+        if frame.time_up is not None:
+            self._end_for_time_up()
+            raise time_up_class()(frame.time_up)
+        return result
 
     def wait(self, seconds: float, layers=None, discard_input: bool = True) -> None:
         loop.wait(self.term, seconds, self.layers(layers), discard_input=discard_input,
@@ -726,19 +1075,25 @@ class TerminalUI(GameUI):
         from ui import menus
         self._ensure_visible()
         self.scene_pane.close_inventory()
-        menus.rest(self, healed)
+        self._quiet += 1                     # no live clock, no blotches (T12)
+        try:
+            menus.rest(self, healed)
+        finally:
+            self._quiet -= 1
 
-    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str:
+    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float],
+             sanity_miss: bool = False) -> str:
         from ui import hunt_view
         self._ensure_visible()
         self.scene_pane.close_inventory()
         if self._fast:                       # FI_TEST_FAST: no real-time round
             hunt_view._last_kind = hunt_view._kind(kind)
             hunt_view._last_scene = self.scene_pane.scene
-            return os.environ.get("FI_TEST_HUNT", "hit")
+            got = os.environ.get("FI_TEST_HUNT", "hit")
+            return "missed" if got == "hit" and sanity_miss else got
         self._inventory_enabled = False      # the timing must not be interrupted
         try:
-            return hunt_view.hunt(self, kind, animal, delay, window)
+            return hunt_view.hunt(self, kind, animal, delay, window, sanity_miss=sanity_miss)
         finally:
             self._inventory_enabled = True
 
@@ -751,21 +1106,27 @@ class TerminalUI(GameUI):
             self._inventory_enabled = True
 
     def combat_begin(self, enemy: str, enemy_hp: float, enemy_max: float,
-                     player_hp: float, player_max: float) -> None:
+                     player_hp: float, player_max: float, enemy_info: dict | None = None) -> None:
         from ui import combat_view
         self._ensure_visible()
         state = self.state
-        self.scene_pane.freeze(stats=lambda: combat_view.panel_stats(state))
-        self._render()
-        combat_view.begin(self, enemy, enemy_hp, enemy_max, player_hp, player_max)
+        # the panel is split (player | enemy) as soon as begin() has set up the fight;
+        # begin() draws its first frame at once
+        panel = getattr(combat_view, "enemy_panel", None)
+        hp_row = getattr(combat_view, "player_panel", None)
+        self.scene_pane.freeze(stats=lambda: combat_view.panel_stats(state),
+                               enemy=(lambda now: panel(now=now)) if panel else None,
+                               player=(lambda now: hp_row(now=now)) if hp_row else None)
+        combat_view.begin(self, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info)
 
     def combat_choose(self, can_run: bool) -> str:
         from ui import combat_view
         return combat_view.choose(self, can_run)
 
-    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None) -> None:
+    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None,
+                     info: str | None = None) -> None:
         from ui import combat_view
-        combat_view.event(self, who, kind, amount, hp)
+        combat_view.event(self, who, kind, amount, hp, info)
 
     def combat_end(self, result: str, message: str = "") -> None:
         from ui import combat_view
@@ -781,12 +1142,16 @@ class TerminalUI(GameUI):
         if self._right() is None:             # ending mode: nothing to fade
             menus.discard_open(self)
             return
-        if not self._dark:
-            # whatever box is open (e.g. the combat box after a loss) fades with the art
-            self.fade(self._right, 1.0, 0.0, duration=DEATH_FADE)
-            self._dark = True
-        menus.discard_open(self)
-        self.wait(DEATH_HOLD)
+        self._quiet += 1                      # no blotches (T12)
+        try:
+            if not self._dark:
+                # whatever box is open (e.g. the combat box after a loss) fades with the art
+                self.fade(self._right, 1.0, 0.0, duration=DEATH_FADE)
+                self._dark = True
+            menus.discard_open(self)
+            self.wait(DEATH_HOLD)
+        finally:
+            self._quiet -= 1
         # stays black: the next set_scene() (or any overlay) fades it back in
 
     def ending_mode(self, on: bool) -> None:
@@ -819,6 +1184,7 @@ class TerminalUI(GameUI):
             menus.discard_open(self)
             return
         self._resets += 1
+        self._quiet += 1                      # no blotches of the sanity kind (T12)
         shown = [str(end_time)]
 
         def show(term, rect, now):
@@ -853,6 +1219,7 @@ class TerminalUI(GameUI):
             # 5. black; the game sets the beach scene next, which fades in
             self.fade(self._right, 1.0, 0.0, duration=RESET_FADE)
         finally:
+            self._quiet -= 1
             self._right_layer = None
             self._dark = True
             if self._right() is not None:
