@@ -9,13 +9,16 @@ the buttons don't move while hovering. When the box is too short for that (the
 46x16 minimum), Run becomes a one-row button.
 
 Help text and stats (T10): the help text is
-game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), e.g.
-"Attack - damage the enemy [8]". While the player is focused (focus_on until
-focus_off), Attack includes the pending focus ("[13]" with a Magic Spear).
+game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), exactly
+"Attack - damage the enemy [8]", "Block - block damage [2]", "Heal - recover health
+[5]", "Focus - increase damage for one turn [+5]" (HELP_TEMPLATES). While the player
+is focused (focus_on until focus_off), Attack includes the pending focus ("[13]"
+with a Magic Spear). The bracketed number is drawn in VALUE_COLORS: Attack BAD,
+Block BLOCK, Heal GOOD, Focus FOCUS (T10b).
 live_stats() gives those numbers; the status box's "Combat stats" panel
 (ui.scene_pane) shows the same ones through panel_stats(). Both T9 functions are
 imported when used; until T9 is merged, stats come from state.snapshot()
-(fallback_stats) and COMBAT_HELP is formatted here (both stand-ins).
+(fallback_stats) and HELP_TEMPLATES are formatted here (both stand-ins).
 The ground is "▔" in the scene's ground color (art.scenes.ground_style).
 
 Called by TerminalUI (T4) with the ui object described in T4 requirement 6;
@@ -44,6 +47,7 @@ from dataclasses import dataclass, field
 from art.scenes import ground_style
 from ui.layout import Rect
 from ui.loop import Key, Mouse, Tween, View
+from ui.scene_pane import VALUE_COLORS
 from ui.term import BAD, BLACK, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, TEXT
 from ui.widgets import (Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip,
                         tooltip_lines, tooltip_width, wrap_text)
@@ -239,16 +243,49 @@ class _Nums(dict):
         return "{" + key + "}"
 
 
+# The hover text (T10b): exactly these, with the player's current numbers. T9's
+# format_combat_help produces the same strings; these are used until it exists.
+HELP_TEMPLATES = {
+    "attack": "Attack - damage the enemy [{attack}]",
+    "block": "Block - block damage [{block}]",
+    "heal": "Heal - recover health [{heal}]",
+    "focus": "Focus - increase damage for one turn [+{focus}]",
+    "run": "Run - escape the battle; doesn't always work",
+}
+# Colors of the bracketed numbers: VALUE_COLORS (ui.scene_pane), shared with the
+# Combat stats panel. Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS.
+
+
 def help_texts(stats: dict) -> dict:
     """action -> hover text: game.mechanics.format_combat_help(stats) (T9). Until it
-    exists, COMBAT_HELP is formatted here the same way (numbers without ".0")."""
+    exists, HELP_TEMPLATES formatted here (numbers without ".0")."""
     try:
         from game.mechanics import format_combat_help
     except ImportError:
-        from game.mechanics import COMBAT_HELP
-        nums = _Nums({k: fmt_num(v) for k, v in stats.items() if isinstance(v, (int, float))})
-        return {k: v.format_map(nums) for k, v in COMBAT_HELP.items()}
+        nums = _Nums({k: fmt_num(v) for k, v in stats.items()
+                      if isinstance(v, (int, float)) and not isinstance(v, bool)})
+        return {k: v.format_map(nums) for k, v in HELP_TEMPLATES.items()}
     return format_combat_help(stats)
+
+
+def help_segments(action: str, text: str) -> list:
+    """A hover text as draw_tooltip segments: the number in the last [...] in its
+    VALUE_COLORS color (Focus's "+" included), everything else in the default color."""
+    color = VALUE_COLORS.get(action)
+    if not text or color is None:
+        return [(text or "", None)]
+    i, j = text.rfind("["), text.rfind("]")
+    if i < 0 or j < i + 1:
+        return [(text, None)]
+    return [(text[: i + 1], None), (text[i + 1: j], color), (text[j:], None)]
+
+
+def _hovered_action(group) -> str | None:
+    """Which action's help shows (the same button ButtonGroup.hovered_tooltip picks)."""
+    for i in (group.hover, group.focus):
+        if i is not None and group.buttons[i].tooltip:
+            return ACTIONS[i] if i < len(ACTIONS) else None
+    return None
 
 
 def _base_stats(st: "CombatState") -> dict:
@@ -495,7 +532,10 @@ def draw_combat(term, rect, now: float, st: CombatState | None = None, choosing:
     group.draw(term)
     tip = group.hovered_tooltip() if (choosing or group.hover is not None) else None
     if tip:
-        draw_tooltip(term, rect, tip, TEXT, lay.tooltip_lines)
+        action = _hovered_action(group)
+        run_off = action == "run" and group.buttons[ACTIONS.index("run")].disabled
+        segs = [(tip, None)] if run_off else help_segments(action, tip)
+        draw_tooltip(term, rect, segs, TEXT, lay.tooltip_lines)
     elif choosing:
         draw_tooltip(term, rect, HINT, DIM, lay.tooltip_lines)
     return lay

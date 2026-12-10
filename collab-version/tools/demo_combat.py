@@ -13,7 +13,10 @@ Uses its own scripted rules, not game.mechanics, so every event type shows up:
 
 While a fight runs, the status box shows the Combat stats panel (T10): the
 player's gear and Attack / Block / Heal / Focus / Armor, the same numbers the
-hover text shows; Attack turns orange and includes the focus while focused.
+hover text shows; Attack includes the focus while focused. The hover text is
+exactly "Attack - damage the enemy [8]", "Block - block damage [5]", "Heal -
+recover health [5]", "Focus - increase damage for one turn [+5]" (T10b), with
+the number in red, blue, green and orange; the panel uses the same colors.
 
 By default the player's choices are scripted too: the demo moves the mouse
 over the button (so its help text shows) and clicks it. Pass --play to choose

@@ -22,7 +22,7 @@ from collections import Counter
 from game.mechanics import fmt
 from ui.layout import Rect
 from ui.loop import Key, Mouse
-from ui.term import BAD, DIM, FOCUS, GOOD, TEXT
+from ui.term import BAD, BLOCK, DIM, FOCUS, GOOD, TEXT
 from ui.widgets import Button, draw_box, draw_tooltip
 
 FLASH_SECONDS = 1.2
@@ -35,6 +35,8 @@ UP_IS_BAD = ("hunger", "insanity")
 MATERIAL_LABELS = {"sticks": "Sticks", "stone": "Stone", "vines": "Vines",
                    "turtle_shell": "Turtle shell"}
 COMBAT_PANEL_TITLE = "Combat stats"
+# Colors of the combat numbers (T10b), in this panel and in the combat hover text
+VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}
 COMBAT_STAT_LABELS = (("attack", "Attack", ""), ("block", "Block", ""), ("heal", "Heal", ""),
                       ("focus", "Focus", "+"), ("armor", "Armor", ""))
 
@@ -137,7 +139,8 @@ def combat_panel_lines(stats: dict) -> tuple[list[tuple[str, str]], list[tuple[s
 
 def draw_combat_stats(term, rect, stats: dict) -> None:
     """The status box during a fight: one line per gear entry, then the stats row.
-    While the player is focused (stats["focused"]), Attack is drawn in FOCUS."""
+    Attack, Block, Heal and Focus are drawn in the hover text's colors
+    (VALUE_COLORS, shared with ui.combat_view); Armor in TEXT."""
     draw_box(term, rect, COMBAT_PANEL_TITLE)
     if rect.w < 8 or rect.h < 3:
         return
@@ -153,13 +156,12 @@ def draw_combat_stats(term, rect, stats: dict) -> None:
         y += 1
     y = min(y + 1, last)
     x = x0
-    for label, value in row:
+    for (key, _, _), (label, value) in zip(COMBAT_STAT_LABELS, row):
         if x + len(label) + 1 + len(value) > right:
             break
         term.put(x, y, label, DIM)
         x += len(label) + 1
-        focus = label == "Attack" and stats.get("focused")
-        term.put(x, y, value, FOCUS if focus else TEXT, bold=True)
+        term.put(x, y, value, VALUE_COLORS.get(key, TEXT), bold=True)
         x += len(value) + 2
 
 

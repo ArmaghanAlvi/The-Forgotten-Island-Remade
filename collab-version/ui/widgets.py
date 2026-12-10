@@ -6,7 +6,9 @@ Extras beyond the contract:
   fit_lines(text, width, max_lines)        wrap_text cut to max_lines; the last kept line ends in "…"
   tooltip_lines(texts, width, max_lines=3) rows needed to show the longest of texts wrapped
   draw_tooltip(term, rect, text, fg, max_lines=1)
-                                           text wrapped onto the last max_lines inner rows of a box
+                                           text wrapped onto the last max_lines inner rows of a box;
+                                           text may be [(str, color or None), ...] segments (T10)
+  segments_text(text) -> (plain, colors)   flatten such segments
   draw_too_small(term, layout)             the centered "make the window larger" message
   Button.lines(width) / Button.needed_height(label, width)   label wrapping (1 or 2 lines)
   A Button less than 3 rows high is drawn compact: one row, "‹ label ›", no border.
@@ -96,18 +98,64 @@ def draw_box(term, rect, title=None, bg=BLACK, border=BOX_BORDER) -> None:
         term.put(x + 2, y, t, TEXT, bg, bold=True)
 
 
+def segments_text(text) -> tuple[str, list | None]:
+    """A tooltip's text and per-character colors. text is a str, or a list of
+    (str, RGB or None) segments (None = the default color). Colors are None for a str."""
+    if text is None:
+        return "", None
+    if isinstance(text, str):
+        return text, None
+    plain, colors = [], []
+    for seg, color in text:
+        plain.append(seg)
+        colors.extend([color] * len(seg))
+    return "".join(plain), colors
+
+
+def _put_colored(term, x: int, y: int, line: str, colors, fg) -> None:
+    """line in runs of one color each (None in colors = fg)."""
+    j, n = 0, len(line)
+    while j < n:
+        c = colors[j] if j < len(colors) else None
+        k = j + 1
+        while k < n and (colors[k] if k < len(colors) else None) == c:
+            k += 1
+        term.put(x + j, y, line[j:k], c or fg)
+        j = k
+
+
 def draw_tooltip(term, rect, text, fg=TEXT, max_lines: int = 1) -> None:
     """Show text in the last `max_lines` inner rows of a box (its bottom lines),
     word-wrapped, each line centered, the block centered in those rows. Text that
-    needs more lines is cut with "…"."""
+    needs more lines is cut with "…".
+
+    text may also be a list of (str, color) segments (T10): each character keeps its
+    segment's color across the wrapping (color None = fg; the "…" is fg)."""
     if not text or rect is None or rect.h < 3:
+        return
+    plain, colors = segments_text(text)
+    if not plain:
         return
     max_lines = max(1, min(max_lines, rect.h - 2))
     inner = rect.inset(TOOLTIP_PAD, 0)
-    lines = fit_lines(text, inner.w, max_lines)
+    lines = fit_lines(plain, inner.w, max_lines)
     top = rect.y + rect.h - 1 - max_lines + (max_lines - len(lines)) // 2
+    cur = 0
     for i, line in enumerate(lines):
-        draw_text_centered(term, inner, top + i, line, fg)
+        if colors is None:
+            draw_text_centered(term, inner, top + i, line, fg)
+            continue
+        line = line[: max(0, inner.w)]
+        x = inner.x + (inner.w - len(line)) // 2
+        # find the line in the text (wrapping only drops spaces between lines)
+        body = line[:-1] if line.endswith("…") and plain.find(line, cur) < 0 else line
+        at = plain.find(body, cur) if body else -1
+        if at < 0:
+            term.put(x, top + i, line, fg)
+            continue
+        line_colors = colors[at: at + len(body)] + [None] * (len(line) - len(body))
+        cur = at + len(body)
+        _put_colored(term, x, top + i, line, line_colors, fg)
 
 
 def draw_too_small(term, layout) -> None:

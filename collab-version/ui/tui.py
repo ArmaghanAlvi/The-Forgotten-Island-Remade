@@ -51,8 +51,10 @@ Step 4 (T10):
   - ending_mode() fades the whole screen to black and back in (MODE_FADE each way);
     start() begins black and fades in.
   - day_reset(end_time, start_time, date_text): the hour-24 restart. A crack spreads
-    over the right half, which fades to black; a large clock steps back hour by hour
-    (hour_steps); then the date if there is one; then black, as after death().
+    over the right half; the frozen picture corrupts into random characters and colors
+    while it fades to black (T10b, ~4 s at 15 fps, capped cells per frame); a large clock
+    steps back hour by hour (hour_steps); then the date if there is one; then black,
+    as after death().
   - during a fight the status box shows the Combat stats panel (ui.scene_pane), with
     numbers from ui.combat_view.panel_stats().
 """
@@ -60,6 +62,7 @@ Step 4 (T10):
 from __future__ import annotations
 
 import os
+import random
 import time
 
 from game.state import AUTO_SPEED
@@ -88,6 +91,21 @@ STEP_FLOOR = 0.08
 DATE_HOLD = 1.5
 CRACK_COLOR = (250, 250, 250)
 CLOCK_COLOR = TEXT
+
+# day_reset corruption phase (T10b), between the crack and the clock
+CORRUPT_SECONDS = 4.0    # the whole phase
+CORRUPT_ALL = 2.8        # by now every cell has been corrupted (a few at first, then faster)
+CORRUPT_DARK = 3.4       # the fade reaches black here; the rest settles the last cells
+CORRUPT_MAX = 5.5        # never longer than this, however big the window
+CORRUPT_FPS = 15
+CORRUPT_CAP = 500        # cells changed per frame (measured: a frame stays under ~19 KB)
+CORRUPT_BLACK_CAP = 2400 # cells turned black per frame, in reading order (~1 byte each)
+CORRUPT_FLICKER = 0.25   # share of the cap spent re-randomizing corrupted cells
+CORRUPT_LEVELS = (1.0, 0.7, 0.45, 0.25, 0.1, 0.0)    # brightness steps of the fade
+CORRUPT_HUES = ((235, 70, 70), (80, 220, 100), (80, 150, 255), (255, 160, 40),
+                (200, 90, 255), (80, 230, 230), (235, 235, 235))
+CORRUPT_CHARS = "▓▒░█#@%&*+=~?!/\\|<>{}[]$0123456789"
+_BLACK = (0, 0, 0)
 
 
 def auto_wait(text: str, delay: float) -> float:
@@ -280,6 +298,132 @@ class _CrackLayer:
             term.put(r.x + x, r.y + y, ch, CRACK_COLOR, (0, 0, 0), bold=True)
 
 
+def _scale(c, f: float):
+    return (int(c[0] * f + 0.5), int(c[1] * f + 0.5), int(c[2] * f + 0.5))
+
+
+# the small fixed palette: every hue at every brightness step
+CORRUPT_PALETTE = {lvl: tuple(_scale(h, lvl) for h in CORRUPT_HUES) for lvl in CORRUPT_LEVELS}
+
+
+def corrupt_level(t: float) -> float:
+    """The fade's brightness step at t seconds into the phase (1.0 ... 0.0 at CORRUPT_DARK)."""
+    b = max(0.0, 1.0 - t / CORRUPT_DARK) if CORRUPT_DARK > 0 else 0.0
+    return min(CORRUPT_LEVELS, key=lambda lvl: abs(lvl - b))
+
+
+class _CorruptionLayer:
+    """day_reset (T10b): the frozen right half breaks up. Each cell has a moment
+    (cubic, so a few at first, then faster) after which it shows random characters
+    in random colors from CORRUPT_PALETTE; meanwhile everything steps down through
+    CORRUPT_LEVELS to black. Each call is one frame and changes at most CORRUPT_CAP
+    cells (CORRUPT_BLACK_CAP for cells going black, in reading order, which cost about
+    a byte each), so a frame stays small. Drawn as ui._right_layer(term, rect, now)."""
+
+    def __init__(self, picture, rect, seed: int = 0) -> None:
+        self.rng = random.Random(seed)
+        self.t0 = None
+        self.done = False
+        self._setup(picture, rect)
+
+    def _setup(self, picture, rect) -> None:
+        self.rect = rect
+        n = rect.w * rect.h
+        self.original = list(picture) if picture is not None else [(" ", TEXT, _BLACK, 0)] * n
+        self.shown = list(self.original)                   # what is on screen now
+        self.level = [1.0] * n                             # brightness each cell was drawn at
+        self.corrupt = [False] * n
+        # cells in a random order; the k-th corrupts at CORRUPT_ALL * (k / n) ** (1/3),
+        # so by time t a share (t / CORRUPT_ALL) ** 3 of them has: few at first, then fast
+        self.queue = list(range(n))
+        self.rng.shuffle(self.queue)
+        self.when = [CORRUPT_ALL * (k / max(1, n - 1)) ** (1 / 3) for k in range(n)]
+        self.next = 0                                      # next rank in queue to corrupt
+        self.corrupted: list[int] = []
+
+    def _random_cell(self, lvl: float):
+        rng = self.rng
+        pal = CORRUPT_PALETTE[lvl]
+        fg = rng.choice(pal)
+        bg = rng.choice(pal) if rng.random() < 0.3 else _BLACK
+        return (rng.choice(CORRUPT_CHARS), fg, bg, 0)
+
+    def _dimmed(self, i: int, lvl: float):
+        ch, fg, bg, attrs = self.original[i]
+        return (ch, _scale(fg, lvl), _scale(bg, lvl), attrs)
+
+    def step(self, t: float) -> int:
+        """Advance to t seconds into the phase; returns how many cells changed."""
+        n = len(self.shown)
+        lvl = corrupt_level(t)
+        changed = 0
+        if lvl == 0.0:
+            black = (" ", TEXT, _BLACK, 0)
+            for i in range(n):
+                if changed >= CORRUPT_BLACK_CAP:
+                    break
+                if self.shown[i][0] != " " or self.shown[i][2] != _BLACK:
+                    self.shown[i] = black
+                    changed += 1
+                self.level[i] = 0.0
+            settled = changed == 0 or all(c[0] == " " and c[2] == _BLACK for c in self.shown)
+            if t >= CORRUPT_SECONDS and settled:
+                self.done = True
+            return changed
+        budget = CORRUPT_CAP
+        # 1. cells whose moment has come (at most most of the budget)
+        new_cap = int(budget * (1 - CORRUPT_FLICKER)) if self.corrupted else budget
+        while self.next < n and changed < new_cap and self.when[self.next] <= t:
+            i = self.queue[self.next]
+            self.next += 1
+            self.corrupt[i] = True
+            self.corrupted.append(i)
+            self.shown[i] = self._random_cell(lvl)
+            self.level[i] = lvl
+            changed += 1
+        # 2. the fade: cells still drawn at an older brightness step
+        if changed < budget:
+            for i in self.rng.sample(range(n), min(n, budget * 3)):
+                if changed >= budget:
+                    break
+                if self.level[i] != lvl:
+                    self.shown[i] = self._random_cell(lvl) if self.corrupt[i] else self._dimmed(i, lvl)
+                    self.level[i] = lvl
+                    changed += 1
+        # 3. flicker: corrupted cells change again
+        flicker = min(budget - changed, len(self.corrupted))
+        for i in self.rng.sample(self.corrupted, flicker) if flicker > 0 else ():
+            self.shown[i] = self._random_cell(lvl)
+            changed += 1
+        if t >= CORRUPT_MAX:
+            self.done = True
+        return changed
+
+    def __call__(self, term, rect, now: float) -> None:
+        if self.t0 is None:
+            self.t0 = now
+        if rect != self.rect:                  # resized: carry on over a blank picture
+            self._setup(None, rect)
+        self.step(now - self.t0)
+        r, w = self.rect, self.rect.w
+        for k, (ch, fg, bg, attrs) in enumerate(self.shown):
+            y, x = divmod(k, w)
+            term.put(r.x + x, r.y + y, ch, fg, bg, bold=bool(attrs & 1), italic=bool(attrs & 2))
+
+
+class _UntilDone(View):
+    """Runs frames until `layer.done` (the frames themselves are drawn by the layer)."""
+
+    keeps_overlay = True
+
+    def __init__(self, layer) -> None:
+        self.layer = layer
+
+    def tick(self, now: float) -> None:
+        if self.layer.done:
+            self.done = True
+
+
 # --------------------------------------------------------------------------
 # TerminalUI
 # --------------------------------------------------------------------------
@@ -436,14 +580,14 @@ class TerminalUI(GameUI):
 
     # ---- helpers for the overlay modules -----------------------------------
 
-    def run(self, view: View, discard_input: bool = False):
+    def run(self, view: View, discard_input: bool = False, fps: int = 30):
         covers = not getattr(view, "keeps_overlay", False)
         dims = bool(getattr(view, "uses_dim", False))
         self._overlay_view_depth += covers
         self._fade_active += dims
         try:
             return loop.run_view(self.term, _Frame(self, view), self.overlay_rect, self.layers(),
-                                 discard_input=discard_input, clock=self.clock)
+                                 discard_input=discard_input, fps=fps, clock=self.clock)
         finally:
             self._overlay_view_depth -= covers
             self._fade_active -= dims
@@ -485,6 +629,11 @@ class TerminalUI(GameUI):
 
     def _right(self):
         return self.layout.right if self.layout is not None else None
+
+    def _capture_right(self) -> list:
+        """The right half as it is in the buffer now (the last frame drawn), row by row."""
+        r, t = self._right(), self.term
+        return [t.get(x, y) for y in range(r.y, r.bottom) for x in range(r.x, r.right)]
 
     def _screen(self):
         t = self.term
@@ -681,14 +830,17 @@ class TerminalUI(GameUI):
             draw_big_text(term, rect, shown[0], CLOCK_COLOR)
 
         try:
-            # 1. the crack spreads over everything on the right, then it all goes black
+            # 1. the crack spreads over everything on the right
             if not self._dark:
                 crack = _CrackLayer(self, seed=self._resets)
                 self.wait(CRACK_GROW + CRACK_HOLD, [crack])
-                self.fade(self._right, 1.0, 0.0, duration=RESET_FADE, layers=[crack])
+                # 2. the picture freezes and corrupts while it fades to black
+                corrupt = _CorruptionLayer(self._capture_right(), self._right(), seed=self._resets)
+                self._right_layer = corrupt
+                self.run(_UntilDone(corrupt), discard_input=True, fps=CORRUPT_FPS)
             menus.discard_open(self)
             self._dark = False
-            # 2. the clock runs back, slowly at first
+            # 3. the clock runs back from black, slowly at first
             times, durations = hour_steps(end_time, start_time)
             self._right_layer = show
             self.term.set_dim(self._right(), 1.0)
@@ -697,13 +849,13 @@ class TerminalUI(GameUI):
                 shown[0] = t
                 self.wait(d)
             self.wait(CLOCK_HOLD)
-            # 3. the date
+            # 4. the date
             if date_text is not None:
                 self.fade(self._right, 1.0, 0.0, duration=RESET_FADE)
                 shown[0] = str(date_text)
                 self.term.set_dim(self._right(), 1.0)
                 self.wait(DATE_HOLD)
-            # 4. black; the game sets the beach scene next, which fades in
+            # 5. black; the game sets the beach scene next, which fades in
             self.fade(self._right, 1.0, 0.0, duration=RESET_FADE)
         finally:
             self._right_layer = None

@@ -6,7 +6,7 @@ hunt or combat views):
   story lines in auto mode, then manual mode (press Enter/Space or click the story)
   every scene, stat changes with green and red flashes, the inventory panel,
   a freeze/unfreeze, a death fade, the hour-24 day_reset (with a date, then
-  without), and ending mode on and off (with a centered banner).
+  without: crack, corruption fading to black, the clock running back, the date), and ending mode on and off (with a centered banner).
 
 Pass --reset to jump straight to the two day_reset runs.
 
@@ -49,6 +49,12 @@ DEMO_STATS = {"attack": 2, "block": 2, "heal": 2, "focus": 2, "armor": 2,
 def day_reset_demo(ui, state):
     """The hour-24 restart, as the game calls it: first with a date, then without."""
     ui.log("Hour 24: day_reset(\"12:00 AM\", \"6:00 AM\", \"3/14/22\").")
+    ui.log("  1. a crack spreads over the right half (1.5 s, holds 0.5 s)")
+    ui.log("  2. the frozen picture corrupts into random characters and colors, "
+           "a few cells at first, then all of them, while it fades to black (~4 s)")
+    ui.log("  3. the clock runs back from 12:00 AM to 6:00 AM, slowly at first")
+    ui.log("  4. the date, 3/14/22")
+    ui.log("  5. black, until the beach scene fades in")
     pause(ui, 1.0)
     ui.day_reset("12:00 AM", "6:00 AM", "3/14/22")
     state.new_day()
@@ -56,7 +62,7 @@ def day_reset_demo(ui, state):
     ui.log("  ...back on the beach (the beach scene fades in, as after a death).")
     pause(ui, 1.5)
     ui.log("Again, without a date (the first loop of a playthrough): "
-           "day_reset(\"12:00 AM\", \"6:00 AM\", None).")
+           "day_reset(\"12:00 AM\", \"6:00 AM\", None). Same steps, no date.")
     pause(ui, 1.0)
     ui.day_reset("12:00 AM", "6:00 AM", None)
     state.new_day()
