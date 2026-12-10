@@ -9,8 +9,10 @@
     is split in two when freeze() also gets an enemy source: the player on the left,
     the enemy (name, temperament, HP, Attack, Armor, Heal, Focus, Block) on the right.
 
-Status box (T12): Health shows "HP 15/17" against the current cap (hp_cap), with a red
-[Hungry] or [Starving] tag when cap_reason is set; Sanity replaces Insanity (word and
+Status box (T12, T12c): Health shows "HP 17/20 -3 [Hungry]": HP against the true max
+(max_hp, 20), then how far hunger lowers the cap (max_hp - hp_cap) and cap_reason, both
+red; with no cap just "HP 17/20". The player's half of the combat panel has the same
+HP row. Sanity replaces Insanity (word and
 number); Watch shows minutes and changes live with the game clock.
 
 Every frame, draw() compares the game's snapshot with the last one it showed and
@@ -53,8 +55,12 @@ COMBAT_STAT_LABELS = (("attack", "Attack", ""), ("block", "Block", ""), ("heal",
 SHORT_LABELS = {"Attack": "Atk", "Block": "Blk", "Heal": "Heal", "Focus": "Foc", "Armor": "Arm"}
 ENEMY_STAT_LABELS = (("attack", "Attack", ""), ("armor", "Armor", ""), ("heal", "Heal", ""),
                      ("focus", "Focus", "+"), ("block", "Block", ""))
-TAG_COLOR = BAD          # the [Hungry] / [Starving] tags (T12)
+TAG_COLOR = BAD          # the [Hungry] / [Starving] tags and the "-3" (T12, T12c)
 STREAK_MARK = "▲"        # after an enemy number that a streak has raised (T12b), in its color
+# T12c: the boss (enemy_info["boss"]) shows its phase, a temperament, in these colors (its
+# HP bar in ui.combat_view, and the temperament in the panel)
+BOSS_PHASE_COLORS = {"Strong Willed": FOCUS, "Defensive": BLOCK, "Serene": GOOD,
+                     "Aggressive": BAD}
 MAX_SANITY = 20
 
 
@@ -86,23 +92,52 @@ def sanity_of(s: dict) -> tuple[str, object]:
     return sanity_word(n), n
 
 
+def hp_pieces(s: dict) -> list[tuple[str, str]]:
+    """"HP 17/20 -3 [Hungry]" as (text, cell) pieces (T12c): HP against the true max
+    (max_hp), then the cap's reduction (max_hp - hp_cap) and cap_reason, both "tag"
+    (always red). With no cap (hp_cap missing or not below max_hp) and no reason, just
+    "HP 17/20". cell "hp" follows HP's flash; "hp_max" ("/20") too."""
+    top = s.get("max_hp")
+    cap = s.get("hp_cap")
+    if top is None:
+        top = cap if cap is not None else 0
+    pieces = [("HP " + fmt(s.get("hp", 0)), "hp"), ("/" + fmt(top), "hp_max")]
+    if cap is not None and cap < top:
+        pieces.append((" -" + fmt(top - cap), "tag"))
+    reason = s.get("cap_reason")
+    if reason:
+        pieces.append((" [" + str(reason) + "]", "tag"))
+    return pieces
+
+
 def health_segments(s: dict, room: int) -> list[tuple[str, str]]:
     """The Health row's value as (text, cell) pieces that fit in `room` columns:
-    "Healthy  HP 15/17 [Hungry]". cell is the flash cell ("hp", "hp_cap") or "tag"
-    (always red) or "" (plain). The word follows hp; "/17" follows hp_cap. Pieces are
-    dropped (the double space, then the word) when the row is too narrow."""
-    cap = s.get("hp_cap", s.get("max_hp"))
+    "Healthy  HP 17/20 -3 [Hungry]" (hp_pieces after the health word). The double space,
+    then the word are dropped when the row is too narrow."""
     word = str(s.get("health_word", ""))
-    hp = "HP " + fmt(s.get("hp", 0))
-    capt = "/" + fmt(cap if cap is not None else 0)
-    reason = s.get("cap_reason")
-    tag = [(" [" + str(reason) + "]", "tag")] if reason else []
+    hp = hp_pieces(s)
     for sep in ("  ", " ", None):
         head = [(word + sep, "hp")] if sep is not None and word else []
-        pieces = head + [(hp, "hp"), (capt, "hp_cap")] + tag
+        pieces = head + hp
         if sum(len(t) for t, _ in pieces) <= room:
             return pieces
-    return [(hp, "hp"), (capt, "hp_cap")] + tag
+    return hp
+
+
+def draw_pieces(term, x: int, y: int, end: int, pieces, color_of=None) -> int:
+    """Draws (text, cell) pieces from x, cut at `end`: "tag" in TAG_COLOR (bold), the
+    rest in color_of(cell) (default TEXT). Returns the x after the last piece."""
+    for text, cell in pieces:
+        text = text[: max(0, end - x)]
+        if not text:
+            break
+        if cell == "tag":
+            term.put(x, y, text, TAG_COLOR, bold=True)
+        else:
+            fg = color_of(cell) if color_of is not None else TEXT
+            term.put(x, y, text, fg, bold=fg is not TEXT)
+        x += len(text)
+    return x
 
 
 # --------------------------------------------------------------------------
@@ -255,14 +290,16 @@ def _box_title_tag(term, rect, title: str | None, tag: str | None) -> None:
         term.put(x, rect.y, tag, TAG_COLOR, bold=True)
 
 
-def draw_combat_stats(term, rect, stats: dict, box: bool = True) -> None:
+def draw_combat_stats(term, rect, stats: dict, box: bool = True, player: dict | None = None) -> None:
     """The player's Combat stats panel (T10): one line per gear entry, then the stats
     row. Attack, Block, Heal and Focus are drawn in the hover text's colors
     (VALUE_COLORS, shared with ui.combat_view); Armor in TEXT. T12: in a narrow box
     (half the status box) a gear effect that doesn't fit goes on the next row when
     there is room (else only the name shows), and the stats wrap onto more rows with
     short labels if needed (flow_stats). stats["penalty"] ("Starving") adds a red tag
-    after the title; the penalties are already in the numbers."""
+    after the title; the penalties are already in the numbers. T12c: with `player`
+    ({"hp", "max_hp", "hp_cap", "cap_reason"}, ui.combat_view.player_panel()) the first
+    row is the status box's HP format, "HP 17/20 -3 [Hungry]"."""
     if box:
         draw_box(term, rect, COMBAT_PANEL_TITLE)
     penalty = stats.get("penalty")
@@ -275,19 +312,22 @@ def draw_combat_stats(term, rect, stats: dict, box: bool = True) -> None:
     x0, right = rect.x + 2, rect.right - 2
     width = right - x0
     y, last = rect.y + 1, rect.bottom - 2
+    if player is not None:
+        draw_pieces(term, x0, y, right, hp_pieces(player))
+        y += 1
     inner_h = last - y + 1
     items = [(key, label, value) for (key, _, _), (label, value) in zip(COMBAT_STAT_LABELS, row)]
     flow = flow_stats(items, width, max(1, inner_h - len(gear) - 1))
-    spare = inner_h - len(gear) - 1 - len(flow)
+    spare = inner_h - len(gear) - len(flow)    # for wrapped effects, then the gap (T12c)
     for label, value in gear:
-        if y > last - 1 - len(flow):  # keep rows for the gap and the stats
+        if y > last - len(flow):      # keep rows for the stats
             break
         term.put(x0, y, label[: max(0, width)], DIM)
         vx = x0 + len(label) + 1
         room = max(0, right - vx)
         if len(value) > room and " - " in value:
             name, effect = value.split(" - ", 1)
-            if spare > 0 and y + 1 <= last - 1 - len(flow):
+            if spare > 0 and y + 1 <= last - len(flow):
                 term.put(vx, y, _cut(name, room), TEXT)
                 y += 1
                 spare -= 1
@@ -320,7 +360,9 @@ def enemy_panel_rows(info: dict) -> tuple[list[tuple[str, str]], list]:
     STREAK_MARK, drawn in the value's color."""
     head = []
     if info.get("temperament"):
-        head.append(("Temperament", str(info["temperament"])))
+        # T12c: the boss's temperament is its phase: "Temperament: Defensive"
+        label = "Temperament:" if info.get("boss") else "Temperament"
+        head.append((label, str(info["temperament"])))
     head.append(("HP", f"{_num(info.get('hp', 0))}/{_num(info.get('max_hp', 0))}"))
     items = []
     for key, label, prefix in ENEMY_STAT_LABELS:
@@ -337,7 +379,10 @@ def enemy_panel_rows(info: dict) -> tuple[list[tuple[str, str]], list]:
 def draw_enemy_stats(term, rect, info: dict, now: float = 0.0) -> None:
     """The enemy half of the combat panel (T12): the name in the border, then the
     temperament (highlighted for FLASH_SECONDS after it changes), HP (red at 20% or
-    less) and the stats in the same colors as the player's. Updates every frame."""
+    less) and the stats in the same colors as the player's. Updates every frame.
+    T12c: for the boss (info["boss"]) the row reads "Temperament: Defensive", the
+    temperament in its BOSS_PHASE_COLORS color, and HP has no 20% rule (its bar's color
+    is the phase's)."""
     name = str(info.get("name") or "")
     draw_box(term, rect, name[:1].upper() + name[1:] if name else "Enemy")
     if rect.w < 8 or rect.h < 3:
@@ -352,10 +397,13 @@ def draw_enemy_stats(term, rect, info: dict, now: float = 0.0) -> None:
     for label, value in head:
         if y > last:
             break
-        hot = label == "Temperament" and changed_at is not None and 0 <= now - changed_at < FLASH_SECONDS
+        is_temp = label.startswith("Temperament")
+        hot = is_temp and changed_at is not None and 0 <= now - changed_at < FLASH_SECONDS
         bg = HOVER_BG if hot else None
         fg = TEXT
-        if label == "HP":
+        if is_temp and info.get("boss"):
+            fg = BOSS_PHASE_COLORS.get(value, TEXT)
+        elif label == "HP" and not info.get("boss"):
             low = float(info.get("hp", 0) or 0) <= 0.2 * float(info.get("max_hp", 0) or 0)
             fg = BAD if low else TEXT
         if len(label) + 1 + len(value) <= width:
@@ -381,14 +429,16 @@ def split_rects(rect) -> tuple:
     return left, right
 
 
-def draw_combat_panels(term, rect, stats: dict, enemy: dict | None, now: float = 0.0) -> None:
+def draw_combat_panels(term, rect, stats: dict, enemy: dict | None, now: float = 0.0,
+                       player: dict | None = None) -> None:
     """The status box during a fight (T12): the player's Combat stats on the left half,
-    the enemy's on the right. Without enemy info, the player's panel takes the whole box."""
+    the enemy's on the right. Without enemy info, the player's panel takes the whole box.
+    player: the player's HP row (T12c, see draw_combat_stats), or None for none."""
     if not enemy:
-        draw_combat_stats(term, rect, stats)
+        draw_combat_stats(term, rect, stats, player=player)
         return
     left, right = split_rects(rect)
-    draw_combat_stats(term, left, stats)
+    draw_combat_stats(term, left, stats, player=player)
     draw_enemy_stats(term, right, enemy, now)
     term.put(right.x, right.y, "┬", BOX_BORDER)
     term.put(right.x, right.bottom - 1, "┴", BOX_BORDER)
@@ -415,6 +465,7 @@ class ScenePane:
         self.frozen = False
         self.combat_stats = None                  # () -> stats dict while frozen (T10)
         self.enemy_stats = None                   # (now) -> enemy dict or None while frozen (T12)
+        self.player_stats = None                  # (now) -> the player's HP row or None (T12c)
         self.inventory_open = False
         self.inv_hover = False
         self.inv_pressed = False
@@ -460,14 +511,17 @@ class ScenePane:
         kind = self.flash(cell, now)
         return GOOD if kind == "good" else BAD if kind == "bad" else normal
 
-    def freeze(self, stats=None, enemy=None) -> None:
+    def freeze(self, stats=None, enemy=None, player=None) -> None:
         """Combat: stop diffing; the status box shows the Combat stats panel, read
         from stats() on every frame (an empty box when stats is None). T12: enemy()
         (read every frame too) gives the enemy's half of the panel; while it returns
-        None the player's panel takes the whole box. Called as enemy(now)."""
+        None the player's panel takes the whole box. Called as enemy(now). T12c:
+        player(now) gives the player's HP row ({"hp", "max_hp", "hp_cap",
+        "cap_reason"}, or None for no row)."""
         self.frozen = True
         self.combat_stats = stats
         self.enemy_stats = enemy
+        self.player_stats = player
         self.flashes.clear()
         self.inventory_open = False
         self.inv_pressed = False
@@ -478,6 +532,7 @@ class ScenePane:
         self.frozen = False
         self.combat_stats = None
         self.enemy_stats = None
+        self.player_stats = None
 
     # ---- inventory ----------------------------------------------------------
 
@@ -582,7 +637,8 @@ class ScenePane:
         if self.frozen:
             if self.combat_stats is not None:
                 enemy = self.enemy_stats(now) if self.enemy_stats is not None else None
-                draw_combat_panels(term, st, self.combat_stats(), enemy, now)
+                player = self.player_stats(now) if self.player_stats is not None else None
+                draw_combat_panels(term, st, self.combat_stats(), enemy, now, player)
             else:
                 draw_box(term, st)
             return
@@ -614,19 +670,13 @@ class ScenePane:
             if y >= st.bottom - 1:
                 break
             term.put(left, y, label, DIM)
-            x = value_x
-            for text, cell in pieces:
-                text = text[: max(0, value_x + room - x)]
-                if not text:
-                    break
-                if cell == "tag":
-                    term.put(x, y, text, TAG_COLOR, bold=True)
-                else:
-                    fg = self.flash_color(cell, now)
-                    if cell == "hp_cap" and fg is TEXT:
-                        fg = self.flash_color("hp", now)    # the cap moves with HP's flash too
-                    term.put(x, y, text, fg, bold=fg is not TEXT)
-                x += len(text)
+
+            def color_of(cell):
+                fg = self.flash_color(cell, now)
+                if cell == "hp_max" and fg is TEXT:
+                    fg = self.flash_color("hp", now)    # "/20" moves with HP's flash
+                return fg
+            draw_pieces(term, value_x, y, value_x + room, pieces, color_of)
         for i, (label, value, cell) in enumerate(lines_right):
             y = st.y + 1 + i
             if y >= st.bottom - 1:

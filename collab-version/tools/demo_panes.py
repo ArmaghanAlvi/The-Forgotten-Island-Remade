@@ -12,9 +12,10 @@ hunt or combat views):
 Pass --reset to jump straight to the two day_reset runs.
 
 Pass --blotches for the sanity blotches (T12) on a shortened timer: Unstable (1-3
-blotches, 4 s, at most 20% of the right half) about every 8 s, then Fractured (3-5
+blotches, 4 s, at most 20% of the right half) about every 12 s, then Fractured (3-5
 blotches, 7 s, at most 60%) about every 10 s, over the art, the status box and an
-open menu. In the game they come about every 4 and 2 minutes.
+open menu. In the game they come about every 75 and 40 seconds (+-10%, T12c); the
+demo can't keep that ratio, since a Fractured burst lasts 7 s.
 
 The Inventory button (or "i") and the mouse wheel on the story work during the
 pauses. Ctrl-C quits and leaves the terminal clean.
@@ -55,7 +56,7 @@ DEMO_ENEMY = {"name": "wolf", "temperament": "Aggressive", "temperament_at": Non
               "max_hp": 7, "attack": 2, "armor": 0, "heal": 0, "focus": 1, "block": None}
 
 # --blotches: the levels' own sizes and windows, on a much shorter timer
-DEMO_TIMER = {"Unstable": (8.0, 1.5), "Fractured": (10.0, 1.5)}
+DEMO_TIMER = {"Unstable": (12.0, 1.2), "Fractured": (10.0, 1.0)}   # (every, jitter): +-10%
 
 
 class DemoState(GameState):
@@ -87,11 +88,11 @@ def blotches_demo(ui, state):
     ui.log("Sane: nothing.")
     pause(ui, 3.0)
     state.demo_level = "Unstable"
-    ui.log("Unstable: 1-3 blotches every ~8 s here (~4 min in the game), each burst 4 s, "
+    ui.log("Unstable: 1-3 blotches every ~12 s here (~75 s in the game), each burst 4 s, "
            "never more than 20% of the right half.")
-    pause(ui, 22.0)
+    pause(ui, 28.0)
     state.demo_level = "Fractured"
-    ui.log("Fractured: 3-5 blotches every ~10 s here (~2 min in the game), each burst 7 s, "
+    ui.log("Fractured: 3-5 blotches every ~10 s here (~40 s in the game), each burst 7 s, "
            "never more than 60%. They cover any open box too.")
     from ui import menus
     menus.set_open(ui, menus.MenuView(ui, "Actions", ["Rest", "Hunt", "Manage resources"]))

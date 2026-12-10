@@ -21,7 +21,7 @@ from ui import combat_view, hunt_view, menus, tui
 from ui.hunt_view import MISSED_TEXT, HuntView
 from ui.layout import Layout, Rect
 from ui.loop import Key, View
-from ui.scene_pane import (ScenePane, enemy_panel_rows, flow_stats, health_segments,
+from ui.scene_pane import (ScenePane, enemy_panel_rows, flow_stats, health_segments, hp_pieces,
                            sanity_word)
 from ui.story_pane import StoryPane
 from ui.term import BAD, DIM, HOVER_BG, TEXT, Terminal
@@ -266,41 +266,66 @@ class TestStatusBox(UITest):
         self.ui._render()
         st = self.ui.layout.status
         text = self.text(st)
-        for part in ("HP 12.5/14", "[Starving]", "Starving (16)", "Sanity", "Unstable (8)"):
+        for part in ("HP 12.5/20 -6 [Starving]", "Starving (16)", "Sanity", "Unstable (8)"):
             self.assertIn(part, text)
         self.assertNotIn("Insanity", text)
-        x, y = self.find(st, "[Starving]")
-        self.assertEqual(self.term.get(x, y)[1], BAD)
-        # the tag sits on the Health row, after the HP numbers
-        hx, hy = self.find(st, "HP 12.5/14")
-        self.assertEqual((y, x), (hy, hx + len("HP 12.5/14 ")))
+        # T12c: the "-6" and the tag are red, the HP numbers are not
+        x, y = self.find(st, "-6 [Starving]")
+        for i in range(len("-6 [Starving]")):
+            if self.term.get(x + i, y)[0] != " ":
+                self.assertEqual(self.term.get(x + i, y)[1], BAD)
+        hx, hy = self.find(st, "HP 12.5/20")
+        self.assertEqual((y, x), (hy, hx + len("HP 12.5/20 ")))
 
-    def test_hungry_tag_and_no_tag(self):
+    def test_hungry_and_no_cap(self):
         s = self.state
         s.hp, s.t_cap, s.t_reason = 17, 17, "Hungry"
         self.ui._render()
-        self.assertIn("Healthy  HP 17/17 [Hungry]", self.text(self.ui.layout.status))
+        self.assertIn("Healthy  HP 17/20 -3 [Hungry]", self.text(self.ui.layout.status))
         s.t_cap, s.t_reason = 20, None
         self.ui._render()
         text = self.text(self.ui.layout.status)
         self.assertIn("Healthy  HP 17/20", text)
-        self.assertNotIn("[", text.split("Hunger")[0])
+        head = text.split("Hunger")[0]
+        self.assertNotIn("[", head)
+        self.assertNotIn("-", head.split("HP")[1])
+
+    def test_hp_pieces(self):
+        self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20, "hp_cap": 17, "cap_reason": "Hungry"}),
+                         [("HP 17", "hp"), ("/20", "hp_max"), (" -3", "tag"), (" [Hungry]", "tag")])
+        self.assertEqual(hp_pieces({"hp": 12, "max_hp": 20, "hp_cap": 14, "cap_reason": "Starving"}),
+                         [("HP 12", "hp"), ("/20", "hp_max"), (" -6", "tag"), (" [Starving]", "tag")])
+        self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20, "hp_cap": 20, "cap_reason": None}),
+                         [("HP 17", "hp"), ("/20", "hp_max")])
+        self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20}), [("HP 17", "hp"), ("/20", "hp_max")])
 
     def test_longest_health_row_fits_beside_the_right_column(self):
-        snap = {"health_word": "Unhealthy", "hp": 9.25, "hp_cap": 14, "cap_reason": "Starving"}
+        snap = {"health_word": "Unhealthy", "hp": 9.25, "max_hp": 20, "hp_cap": 14,
+                "cap_reason": "Starving"}
         pieces = health_segments(snap, 30)
         self.assertLessEqual(sum(len(t) for t, _ in pieces), 30)
-        self.assertEqual(pieces[-1], (" [Starving]", "tag"))
-        tight = health_segments(snap, 14)
-        self.assertEqual("".join(t for t, _ in tight), "HP 9.25/14 [Starving]")   # word dropped
+        self.assertEqual("".join(t for t, _ in pieces), "HP 9.25/20 -6 [Starving]")   # word dropped
+        roomy = health_segments(snap, 40)
+        self.assertEqual("".join(t for t, _ in roomy), "Unhealthy  HP 9.25/20 -6 [Starving]")
 
-    def test_cap_drop_flashes_the_cap_red(self):
-        self.ui._render()
-        self.state.t_cap, self.state.t_reason = 17, "Hungry"
+    def test_longest_health_row_at_120x34(self):
+        s = self.state
+        s.hp, s.t_cap, s.t_reason, s.hunger = 13.75, 14, "Starving", 19
         self.ui._render()
         st = self.ui.layout.status
-        x, y = self.find(st, "/17")
-        self.assertEqual(self.term.get(x, y)[1], BAD)
+        x, y = self.find(st, "HP 13.75/20 -6 [Starving]")
+        ax, ay = self.find(st, "Attack")
+        self.assertEqual(y, ay)
+        self.assertLess(x + len("HP 13.75/20 -6 [Starving]"), ax)   # a gap before Attack
+
+    def test_hp_flash_moves_the_max_too(self):
+        self.ui._render()
+        self.state.hp = 15
+        self.ui._render()
+        st = self.ui.layout.status
+        x, y = self.find(st, "HP 15/20")
+        self.assertEqual(self.term.get(x + 3, y)[1], BAD)
+        self.assertEqual(self.term.get(x + len("HP 15/"), y)[1], BAD)
 
     def test_sanity_falls_back_to_insanity_before_t11(self):
         pane = ScenePane(snapshot=lambda: dict(GameState().snapshot(), insanity=12))
@@ -597,6 +622,188 @@ class TestEnemyStreak(UITest):
                                  ("block", "Block", "2▲")])
 
 
+def bar_left_of(test, needle):
+    """The HP bar's cells [(char, fg)] just left of its "hp/max" numbers in the overlay."""
+    x, y = test.find(test.ui.layout.overlay, needle)
+    cells = []
+    bx = x - 2
+    while test.term.get(bx, y)[0] in "█░":
+        cells.insert(0, test.term.get(bx, y)[:2])
+        bx -= 1
+    return cells
+
+
+class TestHpCapInCombat(UITest):
+    """T12c: the player's HP bar spans 20 with the capped part dark grey; the player's
+    half of the combat panel has the status box's HP row."""
+
+    INFO = {"temperament": "Aggressive", "attack": 2, "armor": 0, "heal": 0}
+
+    def begin(self, hp, cap, reason, player_max=20):
+        self.state.hp, self.state.t_cap, self.state.t_reason = hp, cap, reason
+        self.ui.combat_begin("wolf", 7, 7, hp, player_max, self.INFO)
+        self.ui._render()
+
+    def left_half(self):
+        st = self.ui.layout.status
+        return Rect(st.x, st.y, (st.w + 1) // 2, st.h)
+
+    def test_capped_cells(self):
+        self.assertEqual(combat_view.capped_cells(17, 20, 14), 2)
+        self.assertEqual(combat_view.capped_cells(14, 20, 14), 4)
+        self.assertEqual(combat_view.capped_cells(20, 20, 14), 0)
+        self.assertEqual(combat_view.capped_cells(None, 20, 14), 0)
+        self.assertEqual(combat_view.capped_cells(19.9, 20, 14), 1)     # any cap shows
+        self.assertEqual(combat_view.capped_cells(14, 20, 20), 6)       # 1 cell per HP
+        self.assertEqual(combat_view.capped_cells(17, 20, 20), 3)
+
+    def test_hungry_bar(self):
+        self.begin(17, 17, "Hungry")
+        cells = bar_left_of(self, "17/20")
+        w = len(cells)
+        capped = combat_view.capped_cells(17, 20, w)
+        self.assertGreater(capped, 0)
+        self.assertEqual(cells[-capped:], [("█", combat_view.CAP_COLOR)] * capped)
+        self.assertEqual(cells[0], ("█", combat_view.GOOD))
+        self.assertNotIn(("█", combat_view.CAP_COLOR), cells[:-capped])
+
+    def test_starving_bar_below_the_cap(self):
+        self.begin(12, 14, "Starving")
+        cells = bar_left_of(self, "12/20")
+        w = len(cells)
+        capped = combat_view.capped_cells(14, 20, w)
+        self.assertEqual(capped, w - round(14 / 20 * w))
+        self.assertEqual(cells[-capped:], [("█", combat_view.CAP_COLOR)] * capped)
+        self.assertIn(("░", DIM), cells)                      # 12 of the 14 allowed
+        filled = sum(1 for c in cells if c == ("█", combat_view.GOOD))
+        self.assertEqual(filled, round(12 / 20 * w))
+
+    def test_no_cap_no_grey(self):
+        self.begin(20, 20, None)
+        cells = bar_left_of(self, "20/20")
+        self.assertNotIn(("█", combat_view.CAP_COLOR), cells)
+        self.assertIn("HP 20/20", self.text(self.left_half()))
+        self.assertNotIn("[", self.text(self.left_half()).split("\n")[1])
+
+    def test_full_width_even_if_player_max_is_the_cap(self):
+        self.begin(17, 17, "Hungry", player_max=17)
+        self.assertIsNotNone(self.find(self.ui.layout.overlay, "17/20"))
+        self.assertIsNone(self.find(self.ui.layout.overlay, "17/17"))
+
+    def test_player_panel_hp_row(self):
+        self.begin(12, 14, "Starving")
+        half = self.left_half()
+        text = self.text(half)
+        self.assertIn("HP 12/20 -6 [Starving]", text)
+        x, y = self.find(half, "-6 [Starving]")
+        self.assertEqual(y, half.y + 1)                       # the panel's first row
+        self.assertEqual(self.term.get(x, y)[1], BAD)
+        self.assertEqual(self.term.get(x + 4, y)[1], BAD)
+        hx, _ = self.find(half, "HP 12/20")
+        self.assertEqual(self.term.get(hx, y)[1], TEXT)
+
+    def test_cap_drop_during_the_fight(self):
+        self.begin(17, 17, "Hungry")
+        self.state.t_cap, self.state.t_reason = 14, "Starving"
+        self.ui._render()
+        self.assertIsNotNone(self.find(self.ui.layout.overlay, "14/20"))   # HP never above the cap
+        self.assertIn("HP 14/20 -6 [Starving]", self.text(self.left_half()))
+
+    def test_heal_up_to_the_cap(self):
+        self.begin(12, 17, "Hungry")
+        self.ui.combat_event("player", "heal", 5, 17)
+        self.ui._render()
+        cells = bar_left_of(self, "17/20")
+        capped = combat_view.capped_cells(17, 20, len(cells))
+        self.assertEqual(cells[:len(cells) - capped],
+                         [("█", combat_view.GOOD)] * (len(cells) - capped))
+
+    def test_everything_fits_at_120x34_with_magic_gear(self):
+        s = self.state
+        s.weapon, s.weapon_dmg = "Magic Spear", 8
+        s.armor_name, s.armor = "Magic Tunic", 5
+        s.inventory = s.inventory + ("Shield",)
+        self.begin(12.5, 14, "Starving")
+        text = self.text(self.left_half())
+        for part in ("HP 12.5/20 -6 [Starving]", "Magic Spear", "Magic Tunic", "Shield",
+                     "Attack 8", "Focus +5", "Armor 5"):
+            self.assertIn(part, text)
+
+
+class TestBossPhaseBar(UITest):
+    """T12c: the boss's HP bar and temperament follow its phase."""
+
+    BOSS = {"temperament": "Strong Willed", "attack": 8, "armor": 1, "heal": 5, "block": 2,
+            "boss": True}
+
+    def right_half(self):
+        st = self.ui.layout.status
+        lw = (st.w + 1) // 2
+        return Rect(st.x + lw - 1, st.y, st.w - lw + 1, st.h)
+
+    def bar_color(self, needle):
+        cells = bar_left_of(self, needle)
+        return cells[0][1]
+
+    def temperament_color(self, name):
+        x, y = self.find(self.right_half(), name)
+        return self.term.get(x, y)[1]
+
+    def test_every_phase_and_back_up(self):
+        from ui.term import BLOCK, FOCUS, GOOD
+        ui = self.ui
+        ui.combat_begin("Guardian Beast", 100, 100, 20, 20, self.BOSS)
+        ui._render()
+        self.assertEqual(self.bar_color("100/100"), FOCUS)
+        self.assertIn("Temperament: Strong Willed", self.text(self.right_half()))
+        self.assertEqual(self.temperament_color("Strong Willed"), FOCUS)
+        steps = [(60, "Defensive", BLOCK), (30, "Aggressive", BAD), (15, "Serene", GOOD)]
+        hp = 100
+        for new_hp, phase, color in steps:
+            ui.combat_event("enemy", "damage", hp - new_hp, new_hp)
+            ui.combat_event("enemy", "temperament", info=phase)
+            hp = new_hp
+            ui._render()
+            self.assertEqual(self.bar_color(f"{new_hp}/100"), color, phase)
+            self.assertIn("Temperament: " + phase, self.text(self.right_half()))
+            self.assertEqual(self.temperament_color(phase), color)
+        # a heal back up into the Aggressive phase
+        ui.combat_event("enemy", "heal", 5, 20)
+        ui.combat_event("enemy", "temperament", info="Aggressive")
+        ui._render()
+        self.assertEqual(self.bar_color("20/100"), BAD)
+        self.assertIn("Temperament: Aggressive", self.text(self.right_half()))
+
+    def test_serene_is_green_even_below_20_percent(self):
+        from ui.term import GOOD
+        info = dict(self.BOSS, temperament="Serene")
+        self.ui.combat_begin("Guardian Beast", 10, 100, 20, 20, info)
+        self.ui._render()
+        self.assertEqual(self.bar_color("10/100"), GOOD)
+        x, y = self.find(self.right_half(), "10/100")
+        self.assertEqual(self.term.get(x, y)[1], TEXT)        # no 20% rule in the panel
+
+    def test_normal_enemies_keep_the_20_percent_rule(self):
+        from ui.term import GOOD
+        info = {"temperament": "Defensive", "attack": 2, "armor": 1, "heal": 1}
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, info)
+        self.ui._render()
+        self.assertEqual(self.bar_color("10/10"), GOOD)
+        self.ui.combat_event("enemy", "damage", 8, 2)
+        self.ui._render()
+        self.assertEqual(self.bar_color("2/10"), BAD)
+        text = self.text(self.right_half())
+        self.assertIn("Temperament Defensive", text)
+        self.assertNotIn("Temperament:", text)
+
+    def test_boss_flag_only_from_enemy_info(self):
+        info = dict(self.BOSS)
+        del info["boss"]
+        self.ui.combat_begin("Guardian Beast", 15, 100, 20, 20, info)
+        self.ui._render()
+        self.assertEqual(self.bar_color("15/100"), BAD)       # the 20% rule
+
+
 # ---------------------------------------------------------------------------------------
 # 5. Misses
 # ---------------------------------------------------------------------------------------
@@ -756,22 +963,27 @@ class TestBlotchScheduling(unittest.TestCase):
             self.assertEqual(blot.bursts, 0, level)
             self.assertEqual(blot.shown, {})
 
-    def test_unstable_about_every_four_minutes(self):
+    def test_unstable_about_every_75_seconds(self):
         ui = FakeUI("Unstable")
         blot = SanityBlotches(ui)
-        starts = simulate(ui, blot, 2400, dt=0.5)
-        self.assertGreaterEqual(len(starts), 8)
+        starts = simulate(ui, blot, 1200, dt=0.5)
+        self.assertGreaterEqual(len(starts), 14)
         gaps = [b - a for a, b in zip([0.0] + starts, starts)]
-        self.assertTrue(all(210 - 1 <= g <= 270 + 1 for g in gaps), gaps)
-        self.assertGreater(max(gaps) - min(gaps), 5)              # randomized
+        self.assertTrue(all(67.5 - 1 <= g <= 82.5 + 1 for g in gaps), gaps)    # +-10%
+        self.assertGreater(max(gaps) - min(gaps), 3)              # randomized
 
-    def test_fractured_about_every_two_minutes(self):
+    def test_fractured_about_every_40_seconds(self):
         ui = FakeUI("Fractured")
         blot = SanityBlotches(ui)
-        starts = simulate(ui, blot, 1500, dt=0.5)
+        starts = simulate(ui, blot, 800, dt=0.5)
         gaps = [b - a for a, b in zip([0.0] + starts, starts)]
-        self.assertGreaterEqual(len(starts), 10)
-        self.assertTrue(all(100 - 1 <= g <= 140 + 1 for g in gaps), gaps)
+        self.assertGreaterEqual(len(starts), 17)
+        self.assertTrue(all(36 - 1 <= g <= 44 + 1 for g in gaps), gaps)
+        self.assertGreater(max(gaps) - min(gaps), 1.5)
+        self.assertEqual(SANITY_BLOTCHES["Fractured"].window, 7.0)     # durations unchanged
+        self.assertEqual(SANITY_BLOTCHES["Unstable"].window, 4.0)
+        self.assertEqual((SANITY_BLOTCHES["Unstable"].cap, SANITY_BLOTCHES["Fractured"].cap),
+                         (0.20, 0.60))
 
     def test_getting_worse_moves_the_next_burst_closer(self):
         ui = FakeUI("Unstable")

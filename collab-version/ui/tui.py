@@ -140,8 +140,9 @@ class BlotchLevel:
 
 
 SANITY_BLOTCHES = {
-    "Unstable": BlotchLevel(every=240.0, jitter=30.0, count=(1, 3), window=4.0, cap=0.20),
-    "Fractured": BlotchLevel(every=120.0, jitter=20.0, count=(3, 5), window=7.0, cap=0.60),
+    # T12c: about every 75 s and 40 s, randomized by +-10%
+    "Unstable": BlotchLevel(every=75.0, jitter=7.5, count=(1, 3), window=4.0, cap=0.20),
+    "Fractured": BlotchLevel(every=40.0, jitter=4.0, count=(3, 5), window=7.0, cap=0.60),
 }
 SANITY_FILL = (0.5, 0.9)       # a burst's planned peak: this share of its level's cap
 SANITY_STEPS = ((0.0, (58, 58, 58)), (0.7, (32, 32, 32)), (1.5, (0, 0, 0)))  # rows inside the edge -> color
@@ -1112,8 +1113,10 @@ class TerminalUI(GameUI):
         # the panel is split (player | enemy) as soon as begin() has set up the fight;
         # begin() draws its first frame at once
         panel = getattr(combat_view, "enemy_panel", None)
+        hp_row = getattr(combat_view, "player_panel", None)
         self.scene_pane.freeze(stats=lambda: combat_view.panel_stats(state),
-                               enemy=(lambda now: panel(now=now)) if panel else None)
+                               enemy=(lambda now: panel(now=now)) if panel else None,
+                               player=(lambda now: hp_row(now=now)) if hp_row else None)
         combat_view.begin(self, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info)
 
     def combat_choose(self, can_run: bool) -> str:
