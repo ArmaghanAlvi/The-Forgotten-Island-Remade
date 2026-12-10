@@ -124,7 +124,7 @@ When a value changes, its cell flashes for 1.2 s (0.8 s before T8), then goes ba
 - The Inventory button flashes green if any item was gained, otherwise red if any was lost. It does the same for weapon and armor changes, matching the attack/armor direction.
 - watch and day are neutral and never flash.
 
-While combat is running, the status box is frozen: drawn as an empty black box. `combat_end` unfreezes it and diffs against the snapshot from before the fight, so the changes flash once.
+While combat is running, the status box is frozen: it stops diffing and, since T10, shows the "Combat stats" panel instead of an empty black box (section 7). `combat_end` unfreezes it and diffs against the snapshot from before the fight, so the changes flash once.
 
 ## 5. Layout (ui/layout.py)
 
@@ -136,7 +136,7 @@ While combat is running, the status box is frozen: drawn as an empty black box. 
 - `status`: the bottom 9 rows of `right`.
 - `art`: `right` minus `status`.
 - `overlay`: centered in `art`. Width is round(0.64 × art.w) but at least 46; height is round(0.62 × art.h) but at least 16. That covers about 40% of the art area, so the art still shows around it.
-- `with_ending_mode(on)`: returns a layout where `story` takes the full width and `right`, `art`, `status` and `overlay` are None.
+- `with_ending_mode(on)`: returns a layout where `story` takes the full width and `right`, `art`, `status` and `overlay` are None. TerminalUI then centers everything in the story pane (T10, section 7).
 
 ## 6. Engine API (ui/term.py, ui/loop.py, ui/widgets.py)
 
@@ -179,6 +179,8 @@ class Tween: (start, end, duration, now) -> value(now), done(now)
 # ui/widgets.py
 def draw_box(term, rect, title=None, bg=BLACK, border=BOX_BORDER) -> None
 def draw_tooltip(term, rect, text, fg=TEXT, max_lines=1) -> None   # T8: wraps onto the box's last max_lines inner rows
+    # T10b: text may also be [(str, RGB | None), ...] segments; every character keeps its
+    # segment's color through the wrapping (None = fg; a "…" is fg). segments_text(text) -> (plain, colors)
 def fit_lines(text, width, max_lines) -> list[str]; def tooltip_lines(texts, width, max_lines=3) -> int   # T8
 class Button:       label, rect, disabled=False, tooltip=None; draw(term, hovered, pressed); hit(x, y)
                     # every state paints an opaque background; a Button under 3 rows high is drawn compact
@@ -189,6 +191,41 @@ class ButtonGroup:  buttons; keyboard focus (arrows/tab/digits 1-9/Enter) + mous
                     # i.e. whose rows/columns overlap the current one; ties within 1.5 columns go to the
                     # earlier button. Only if there is none, the nearest button in that direction.
                     # So Right from Heal goes to Focus, Down from Heal or Focus goes to Run, Up from Run to Heal.
+
+# ui/widgets.py (T10 extras)
+def big_text(text) -> list[str]                  # 5 rows: the large clock font (digits : / space A M P)
+def draw_big_text(term, rect, text, fg=TEXT)     # centered in rect; plain text if it doesn't fit
+def crack_cells(w, h, seed=0) -> list[tuple[int, int, str, float]]   # (x, y, char, t 0..1), own Random
+
+# ui/story_pane.py (T10 extras)
+StoryPane.add(text, fg=TEXT, bold=False, gap=False)   # gap=True: one empty row after the line
+StoryPane.add_gap(); StoryPane.set_centered(on)
+StoryPane.wrapped() / visible_rows() -> list[Row]     # Row(text, fg, bold, flags, x): x = offset in the pane
+
+# ui/scene_pane.py (T10 extras)
+ScenePane.freeze(stats=None)       # stats: () -> dict, read every frame; drawn as the Combat stats panel
+VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}   # T10b: panel + hover numbers
+def combat_panel_lines(stats) -> (gear rows, stats row); def draw_combat_stats(term, rect, stats)
+
+# ui/combat_view.py (T10 extras)
+def help_texts(stats) -> dict[str, str]   # game.mechanics.format_combat_help(stats) (fallback: HELP_TEMPLATES formatted here)
+HELP_TEMPLATES                            # T10b: the exact hover strings (section 7), also the fallback
+def help_segments(action, text) -> list   # T10b: draw_tooltip segments, the number in [...] in VALUE_COLORS
+SLIDE_OUT = 0.15; SLIDE_BACK = 0.15       # T10c: the attack slide
+def slide_fraction(st, who, now) -> float # 0 at home .. 1 at the far point
+def stats_for(state) -> dict              # game.mechanics.combat_stats(state) (fallback: fallback_stats(state.snapshot()))
+def live_stats(st=None) -> dict           # stats_for, with Attack + the pending focus while the player is focused
+def panel_stats(state=None) -> dict       # live_stats + "focused": bool, for the panel
+
+# ui/tui.py (T10 extras)
+def auto_wait(text, delay) -> float       # game.state.auto_wait (T9), or delay * AUTO_SPEED until it exists
+def hour_steps(end_time, start_time, first=0.7, factor=0.8, floor=0.08) -> (times, durations)
+    # ("12:00 AM", "6:00 AM") -> 19 times; durations[i] = how long times[i + 1] stays (0.7, × 0.8 each, floor 0.08)
+TerminalUI.day_reset(end_time, start_time, date_text)   # section 7
+TerminalUI.run(view, discard_input=False, fps=30)        # T10b: fps (the blotch phase runs at 15)
+BLOTCH_SECONDS = 4.0; BLOTCH_FPS = 15; BLOTCH_CAP = 2400; BLOTCH_SEEDS = 28; BLOTCH_BLACK_BY = 3.4 (T10c)
+BLOTCH_STEPS = ((0.0, (58,58,58)), (0.15, (32,32,32)), (0.35, black))   # cell age -> color
+def blotch_times(w, h, seed=0) -> list[float]   # when each cell starts to darken; own Random
 
 # ui/menus.py (T8 extras): the "open overlay" is the box that stays on screen between calls: the
 # last menu or notice, the hunt box after hunt() / hunt_result(), or the combat box during a fight.
@@ -204,8 +241,21 @@ def draw_open_menu(ui, term, now) -> None   # draws the open overlay; TerminalUI
 - Hover reasons, combat help and other descriptions on a box's bottom line wrap onto up to 3 lines inside the box; "…" only if even 3 lines aren't enough (T8). Menus keep enough bottom rows for their longest reason. The combat box keeps its size: the buttons give up rows, and Run becomes a one-row button when the box is too short (the 46×16 minimum).
 - Story text may contain `\x1B[3m ... \x1B[0m`: those words are drawn in italics. Any other escape code is removed (T8).
 - Buttons: border box; hover = HOVER_BG background; disabled = DIM text, never clickable, with the reason as tooltip.
-- Fades: 6–10 steps of `set_dim` over 0.5–0.8 s.
+- Fades: 6–10 steps of `set_dim` over 0.5–0.8 s. Exception (T10): the mode fades below are 8 steps over 0.4 s each way.
+- Story pane spacing (T10): `story`, `timed_line` and `log` put one empty row after their line (a full row; a terminal has no half rows). `dots` keeps its "." lines together and puts the empty row after the last one. Banners get no empty row and are drawn exactly as written: never wrapped, no spaces trimmed, no backslashes removed (only cropped at the pane's edge). The empty first and last line of a triple-quoted banner are dropped; a banner of only line breaks (`"\n" * 8`, the ending gap) gives that many empty rows. Scrolling and history count the empty rows like any other.
+- Auto timing (T10): after a story line, auto mode waits `game.state.auto_wait(text, delay)` (section 9). Manual mode is unchanged.
+- Ending mode (T10): everything in the story pane is centered horizontally. Text lines wrap at min(100, width - 4) and are centered one by one; dots too. Each banner is centered as a block: one left offset for all its lines (from its widest line), so its letters keep their alignment; a banner wider than the pane starts at the left edge. The manual-mode `▸` stays right after its line, and the Continue button is centered.
+- Mode fades (T10): `ending_mode(on)`, when the mode changes, fades the whole screen to black, switches the layout, then fades back in. `start()` begins black and fades in (the title screen is printed before, so it can't fade out). Every dim is gone afterwards.
+- `day_reset(end_time, start_time, date_text)` (T10), the hour-24 restart; input is thrown away throughout and the story pane stays visible:
+  1. A crack (`/ \ | _ -`, starting from one `*`) spreads from one point across the whole right half over 1.5 s, branching outward, drawn over the art, the status box and any open box; it holds 0.5 s.
+  2. Dark blotches (T10c, replacing T10b's random-color corruption): the right half's picture is frozen as it is (art, status box, open box, crack). Patches of dark grey and black then spread over it: blotches start one by one in different places (few and slow at first, then more and faster), each grows outward with a lumpy edge and a grey rim (58 grey, then 32 grey, then black from the middle out), so cells darken in clusters, never as scattered single cells. Only greys and black. About 2% is dark at 1 s, a quarter at 2 s, nearly all at 3 s; every cell starts darkening by 3.4 s and the phase ends, all black, at about 4 s (`blotch_times`, `_BlotchLayer`). It runs at 15 fps and changes at most 2400 cells per frame, in reading order, so changes come in runs of one grey (about a byte per cell): measured at most 4.1 KB per frame at 120×34, 6.4 KB at 160×45, 12.7 KB at 240×70, well under the 25 KB cap. The open box is dropped.
+  3. `end_time` in the large 5-row font (`ui.widgets.big_text`), centered in the right half, for 1 s; then one hour back at a time down to `start_time` (`hour_steps`: 0.7 s, then × 0.8 each, at least 0.08 s); `start_time` holds 1 s more.
+  4. If `date_text` isn't None: fade to black, then `date_text` in the same font for 1.5 s.
+  5. Fade to black and return. The right half stays black, as after `death()`, until the next `set_scene()` fades it in.
+- Combat hover text (T10, exact since T10b, T9's wording since T10c): `format_combat_help(combat_stats(state))`, which must give exactly `Attack - deal damage [A]`, `Block - block damage [B]`, `Heal - recover health [C]`, `Focus - increase damage for one turn [+D]` (Run: `Run - try to escape the battle`), A–D the player's current numbers without ".0". No gear names. While the player is focused (focus_on until focus_off), Attack includes the pending focus. Until T9's function exists, `ui.combat_view.HELP_TEMPLATES` gives the same strings. The number inside the brackets is colored: Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS (the "+" too); the brackets and the rest are TEXT. The help rows are sized for every text the fight can show, so buttons don't move.
+- Combat stats panel (T10): during a fight the status box is a box titled "Combat stats": one row per gear entry (`Weapon: Magic Spear - 8 attack, +5 focus`, slot DIM), an empty row, then `Attack 8  Block 2  Heal 5  Focus +5  Armor 5` (labels DIM, numbers bold). The numbers are the hover text's, in the same colors (Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS; Armor TEXT); while focused, Attack includes the focus. When the fight ends, the normal status comes back and flashes the changes.
 - Combat symbols: player `@`, enemy = first letter of its name in uppercase. Normal TEXT; damage = BAD flash for 0.4 s; heal = GOOD flash for 0.4 s; blocking = BLOCK until block_off; focused = FOCUS until focus_off. A flash ends back on the current state color.
+- Attack slide (T10c): on every `damage` or `blocked` event the attacker (the side other than `who`; no game changes) slides toward the opponent: out in 0.15 s (quick at first) to where the opponent's HP bar starts (the player to the left end of the enemy's bar; the enemy the same distance the other way), a bit over halfway across, then back in 0.15 s. The hit (the target's BAD flash, "-X" or "blocked", and the HP bar and numbers) lands when the attacker reaches the far point, so the event takes about 0.7 s (`SLIDE_OUT` + `EVENT_SECONDS`). Heal, block and focus events don't slide.
 - Floating "+X" (GOOD) or "-X" (BAD) next to the symbol: fades in, holds, fades out (~0.7 s).
 - HP bars above each symbol show the numbers. The bar is GOOD when HP > 20% of max, BAD at 20% or less. It animates to the new value.
 - Numbers display without a trailing ".0" (show 2, not 2.0; 0.5 stays 0.5).

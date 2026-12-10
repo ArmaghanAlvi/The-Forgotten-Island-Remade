@@ -6,15 +6,20 @@ Extras beyond the contract:
   fit_lines(text, width, max_lines)        wrap_text cut to max_lines; the last kept line ends in "…"
   tooltip_lines(texts, width, max_lines=3) rows needed to show the longest of texts wrapped
   draw_tooltip(term, rect, text, fg, max_lines=1)
-                                           text wrapped onto the last max_lines inner rows of a box
+                                           text wrapped onto the last max_lines inner rows of a box;
+                                           text may be [(str, color or None), ...] segments (T10)
+  segments_text(text) -> (plain, colors)   flatten such segments
   draw_too_small(term, layout)             the centered "make the window larger" message
   Button.lines(width) / Button.needed_height(label, width)   label wrapping (1 or 2 lines)
   A Button less than 3 rows high is drawn compact: one row, "‹ label ›", no border.
   ButtonGroup(buttons, focus=None), .draw(term), .focus, .hover, .reset()
+  big_text(text) -> 5 rows; draw_big_text(term, rect, text, fg)   the large clock font (T10)
+  crack_cells(w, h, seed) -> [(x, y, char, t)]   the day_reset crack, t in 0..1 (T10)
 """
 
 from __future__ import annotations
 
+import random
 import textwrap
 
 from .loop import Key, Mouse
@@ -93,18 +98,64 @@ def draw_box(term, rect, title=None, bg=BLACK, border=BOX_BORDER) -> None:
         term.put(x + 2, y, t, TEXT, bg, bold=True)
 
 
+def segments_text(text) -> tuple[str, list | None]:
+    """A tooltip's text and per-character colors. text is a str, or a list of
+    (str, RGB or None) segments (None = the default color). Colors are None for a str."""
+    if text is None:
+        return "", None
+    if isinstance(text, str):
+        return text, None
+    plain, colors = [], []
+    for seg, color in text:
+        plain.append(seg)
+        colors.extend([color] * len(seg))
+    return "".join(plain), colors
+
+
+def _put_colored(term, x: int, y: int, line: str, colors, fg) -> None:
+    """line in runs of one color each (None in colors = fg)."""
+    j, n = 0, len(line)
+    while j < n:
+        c = colors[j] if j < len(colors) else None
+        k = j + 1
+        while k < n and (colors[k] if k < len(colors) else None) == c:
+            k += 1
+        term.put(x + j, y, line[j:k], c or fg)
+        j = k
+
+
 def draw_tooltip(term, rect, text, fg=TEXT, max_lines: int = 1) -> None:
     """Show text in the last `max_lines` inner rows of a box (its bottom lines),
     word-wrapped, each line centered, the block centered in those rows. Text that
-    needs more lines is cut with "…"."""
+    needs more lines is cut with "…".
+
+    text may also be a list of (str, color) segments (T10): each character keeps its
+    segment's color across the wrapping (color None = fg; the "…" is fg)."""
     if not text or rect is None or rect.h < 3:
+        return
+    plain, colors = segments_text(text)
+    if not plain:
         return
     max_lines = max(1, min(max_lines, rect.h - 2))
     inner = rect.inset(TOOLTIP_PAD, 0)
-    lines = fit_lines(text, inner.w, max_lines)
+    lines = fit_lines(plain, inner.w, max_lines)
     top = rect.y + rect.h - 1 - max_lines + (max_lines - len(lines)) // 2
+    cur = 0
     for i, line in enumerate(lines):
-        draw_text_centered(term, inner, top + i, line, fg)
+        if colors is None:
+            draw_text_centered(term, inner, top + i, line, fg)
+            continue
+        line = line[: max(0, inner.w)]
+        x = inner.x + (inner.w - len(line)) // 2
+        # find the line in the text (wrapping only drops spaces between lines)
+        body = line[:-1] if line.endswith("…") and plain.find(line, cur) < 0 else line
+        at = plain.find(body, cur) if body else -1
+        if at < 0:
+            term.put(x, top + i, line, fg)
+            continue
+        line_colors = colors[at: at + len(body)] + [None] * (len(line) - len(body))
+        cur = at + len(body)
+        _put_colored(term, x, top + i, line, line_colors, fg)
 
 
 def draw_too_small(term, layout) -> None:
@@ -349,3 +400,109 @@ class ButtonGroup:
                 if was is not None and was == i:
                     return self._choose(i)
         return None
+
+
+# --------------------------------------------------------------------------
+# Large clock font (T10, day_reset): an original 5-row block font
+# --------------------------------------------------------------------------
+
+BIG_FONT_ROWS = 5
+_BIG_SRC = {
+    "0": ["#####", "#   #", "#   #", "#   #", "#####"],
+    "1": ["  #  ", " ##  ", "  #  ", "  #  ", " ### "],
+    "2": ["#####", "    #", "#####", "#    ", "#####"],
+    "3": ["#####", "    #", " ####", "    #", "#####"],
+    "4": ["#   #", "#   #", "#####", "    #", "    #"],
+    "5": ["#####", "#    ", "#####", "    #", "#####"],
+    "6": ["#####", "#    ", "#####", "#   #", "#####"],
+    "7": ["#####", "    #", "   # ", "  #  ", "  #  "],
+    "8": ["#####", "#   #", "#####", "#   #", "#####"],
+    "9": ["#####", "#   #", "#####", "    #", "#####"],
+    ":": ["   ", " # ", "   ", " # ", "   "],
+    "/": ["    #", "   # ", "  #  ", " #   ", "#    "],
+    " ": ["   ", "   ", "   ", "   ", "   "],
+    "A": [" ### ", "#   #", "#####", "#   #", "#   #"],
+    "M": ["#   #", "## ##", "# # #", "#   #", "#   #"],
+    "P": ["#### ", "#   #", "#### ", "#    ", "#    "],
+}
+BIG_FONT = {ch: [row.replace("#", "█") for row in rows] for ch, rows in _BIG_SRC.items()}
+
+
+def big_text(text: str) -> list[str]:
+    """text in the large font: BIG_FONT_ROWS strings of equal width, one column between
+    letters. Characters the font doesn't have are drawn as a space."""
+    glyphs = [BIG_FONT.get(ch.upper(), BIG_FONT[" "]) for ch in str(text)]
+    if not glyphs:
+        return [""] * BIG_FONT_ROWS
+    return [" ".join(g[i] for g in glyphs) for i in range(BIG_FONT_ROWS)]
+
+
+def draw_big_text(term, rect, text: str, fg=TEXT) -> None:
+    """text in the large font, centered in rect. If it doesn't fit, plain text instead."""
+    if rect is None or rect.w <= 0 or rect.h <= 0:
+        return
+    rows = big_text(text)
+    w = len(rows[0])
+    if w > rect.w or len(rows) > rect.h:
+        draw_text_centered(term, rect, rect.y + rect.h // 2, str(text), fg, bold=True)
+        return
+    x = rect.x + (rect.w - w) // 2
+    y = rect.y + (rect.h - len(rows)) // 2
+    for i, row in enumerate(rows):
+        term.put(x, y + i, row, fg)
+
+
+# --------------------------------------------------------------------------
+# The crack (T10, day_reset)
+# --------------------------------------------------------------------------
+
+_CRACK_DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+CRACK_FORKS = 8           # most extra branches one crack gets
+
+
+def _crack_char(dx: int, dy: int, rng) -> str:
+    if dy == 0:
+        return "_" if rng.random() < 0.4 else "-"
+    if dx == 0:
+        return "|"
+    return "\\" if dx == dy else "/"
+
+
+def crack_cells(w: int, h: int, seed: int = 0, origin=None) -> list[tuple[int, int, str, float]]:
+    """A crack across a w x h area: [(x, y, char, t)], t from 0 (the first cell, at the
+    origin) to 1 (the farthest cell). Branches start from one point, wander within 45°
+    of their heading (so each one always reaches an edge) and fork now and then.
+    Deterministic for a seed; uses its own Random, never the game's."""
+    if w <= 0 or h <= 0:
+        return []
+    rng = random.Random(seed)
+    ox, oy = origin if origin is not None else (int(w * 0.42), int(h * 0.38))
+    ox, oy = max(0, min(w - 1, ox)), max(0, min(h - 1, oy))
+    cells: dict[tuple[int, int], tuple[str, int]] = {(ox, oy): ("*", 0)}
+    first = rng.randrange(8)
+    branches = [(ox, oy, (first + k * 8 // 5) % 8, 0) for k in range(5)]
+    forks = 0
+    while branches:
+        x, y, main, dist = branches.pop()
+        d = main
+        while True:
+            r = rng.random()
+            if r < 0.22:
+                d = (main + 1) % 8
+            elif r < 0.44:
+                d = (main - 1) % 8
+            elif r < 0.7:
+                d = main
+            dx, dy = _CRACK_DIRS[d]
+            x, y, dist = x + dx, y + dy, dist + 1
+            if not (0 <= x < w and 0 <= y < h):
+                break
+            if (x, y) not in cells:
+                cells[(x, y)] = (_crack_char(dx, dy, rng), dist)
+            if forks < CRACK_FORKS and dist > 2 and rng.random() < 0.05:
+                forks += 1
+                branches.append((x, y, (main + rng.choice((-2, -1, 1, 2))) % 8, dist))
+    far = max(dist for _, dist in cells.values()) or 1
+    out = [(x, y, ch, dist / far) for (x, y), (ch, dist) in cells.items()]
+    out.sort(key=lambda c: c[3])
+    return out

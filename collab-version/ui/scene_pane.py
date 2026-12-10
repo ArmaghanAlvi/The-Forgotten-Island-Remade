@@ -4,14 +4,15 @@
   - the permanent status box in layout.status, with an [ Inventory ] button
   - the inventory panel, drawn over the art (layout.overlay) while open
   - green/red flashes when a stat changes (contract section 4)
-  - freeze()/unfreeze() for combat: while frozen the status box is an empty black box
+  - freeze()/unfreeze() for combat: while frozen the status box shows the "Combat stats"
+    panel (T10; an empty black box if freeze() got no stats source)
 
 Every frame, draw() compares the game's snapshot with the last one it showed and
 flashes the cells that changed. While frozen it stops comparing, so the first frame
 after unfreeze() diffs against the snapshot from before the freeze.
 
 The flash rules are plain functions (direction, diff_snapshots) so they can be
-tested without a terminal.
+tested without a terminal. So is the Combat stats panel's text (combat_panel_lines).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from collections import Counter
 from game.mechanics import fmt
 from ui.layout import Rect
 from ui.loop import Key, Mouse
-from ui.term import BAD, DIM, GOOD, TEXT
+from ui.term import BAD, BLOCK, DIM, FOCUS, GOOD, TEXT
 from ui.widgets import Button, draw_box, draw_tooltip
 
 FLASH_SECONDS = 1.2
@@ -33,6 +34,11 @@ UP_IS_GOOD = ("hp", "attack", "armor")
 UP_IS_BAD = ("hunger", "insanity")
 MATERIAL_LABELS = {"sticks": "Sticks", "stone": "Stone", "vines": "Vines",
                    "turtle_shell": "Turtle shell"}
+COMBAT_PANEL_TITLE = "Combat stats"
+# Colors of the combat numbers (T10b), in this panel and in the combat hover text
+VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}
+COMBAT_STAT_LABELS = (("attack", "Attack", ""), ("block", "Block", ""), ("heal", "Heal", ""),
+                      ("focus", "Focus", "+"), ("armor", "Armor", ""))
 
 
 # --------------------------------------------------------------------------
@@ -112,6 +118,53 @@ def diff_snapshots(old: dict | None, new: dict) -> dict[str, str]:
     return out
 
 
+def _num(n) -> str:
+    try:
+        return fmt(round(float(n), 2))
+    except (TypeError, ValueError):
+        return str(n)
+
+
+def combat_panel_lines(stats: dict) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """The Combat stats panel's text (T10), from a combat_stats dict:
+    gear rows [("Weapon:", "Magic Spear - 8 attack, +5 focus"), ...] and the stats row
+    [("Attack", "8"), ("Block", "2"), ("Heal", "5"), ("Focus", "+5"), ("Armor", "5")]."""
+    gear = []
+    for g in stats.get("gear") or ():
+        name, effect = str(g.get("name", "")), str(g.get("effect", ""))
+        gear.append((f"{g.get('slot', '')}:", f"{name} - {effect}" if effect else name))
+    row = [(label, prefix + _num(stats.get(key, 0))) for key, label, prefix in COMBAT_STAT_LABELS]
+    return gear, row
+
+
+def draw_combat_stats(term, rect, stats: dict) -> None:
+    """The status box during a fight: one line per gear entry, then the stats row.
+    Attack, Block, Heal and Focus are drawn in the hover text's colors
+    (VALUE_COLORS, shared with ui.combat_view); Armor in TEXT."""
+    draw_box(term, rect, COMBAT_PANEL_TITLE)
+    if rect.w < 8 or rect.h < 3:
+        return
+    gear, row = combat_panel_lines(stats)
+    x0, right = rect.x + 2, rect.right - 2
+    y, last = rect.y + 1, rect.bottom - 2
+    for label, value in gear:
+        if y > last - 2:              # keep two rows for the gap and the stats row
+            break
+        term.put(x0, y, label[: max(0, right - x0)], DIM)
+        vx = x0 + len(label) + 1
+        term.put(vx, y, value[: max(0, right - vx)], TEXT)
+        y += 1
+    y = min(y + 1, last)
+    x = x0
+    for (key, _, _), (label, value) in zip(COMBAT_STAT_LABELS, row):
+        if x + len(label) + 1 + len(value) > right:
+            break
+        term.put(x, y, label, DIM)
+        x += len(label) + 1
+        term.put(x, y, value, VALUE_COLORS.get(key, TEXT), bold=True)
+        x += len(value) + 2
+
+
 # --------------------------------------------------------------------------
 # The pane
 # --------------------------------------------------------------------------
@@ -131,6 +184,7 @@ class ScenePane:
         self.last: dict | None = None             # the snapshot on screen
         self.flashes: dict[str, tuple[str, float]] = {}   # cell -> (kind, until)
         self.frozen = False
+        self.combat_stats = None                  # () -> stats dict while frozen (T10)
         self.inventory_open = False
         self.inv_hover = False
         self.inv_pressed = False
@@ -176,8 +230,11 @@ class ScenePane:
         kind = self.flash(cell, now)
         return GOOD if kind == "good" else BAD if kind == "bad" else normal
 
-    def freeze(self) -> None:
+    def freeze(self, stats=None) -> None:
+        """Combat: stop diffing; the status box shows the Combat stats panel, read
+        from stats() on every frame (an empty box when stats is None)."""
         self.frozen = True
+        self.combat_stats = stats
         self.flashes.clear()
         self.inventory_open = False
         self.inv_pressed = False
@@ -186,6 +243,7 @@ class ScenePane:
         # self.last is still the snapshot from before the freeze, so the next
         # update() flashes everything the fight changed.
         self.frozen = False
+        self.combat_stats = None
 
     # ---- inventory ----------------------------------------------------------
 
@@ -288,7 +346,10 @@ class ScenePane:
         if st is None or st.w < 4 or st.h < 3:
             return
         if self.frozen:
-            draw_box(term, st)
+            if self.combat_stats is not None:
+                draw_combat_stats(term, st, self.combat_stats())
+            else:
+                draw_box(term, st)
             return
         draw_box(term, st, "Status")
         s = self.last

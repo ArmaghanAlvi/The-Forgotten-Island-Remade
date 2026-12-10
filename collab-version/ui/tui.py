@@ -41,11 +41,29 @@ runs, a resize never clears the dims; the fade itself moves its dim to the new r
 
 FI_TEST_FAST=1 (tests only): the clock jumps ahead on every read, so every wait and
 animation finishes at once, and hunt() returns FI_TEST_HUNT (default "hit") at once.
+
+Step 4 (T10):
+  - story, timed_line and log put one empty row after their line; dots() keeps its
+    "." lines together and puts the empty row after the group; banners get none.
+  - auto mode waits game.state.auto_wait(text, delay) (T9) after a story line, or
+    delay * AUTO_SPEED until that exists.
+  - ending mode centers the story pane (StoryPane.set_centered).
+  - ending_mode() fades the whole screen to black and back in (MODE_FADE each way);
+    start() begins black and fades in.
+  - day_reset(end_time, start_time, date_text): the hour-24 restart. A crack spreads
+    over the right half; dark grey and black blotches spread over the frozen picture
+    until it is black (T10c, ~4 s at 15 fps, capped cells per frame); a large clock
+    steps back hour by hour (hour_steps); then the date if there is one; then black,
+    as after death().
+  - during a fight the status box shows the Combat stats panel (ui.scene_pane), with
+    numbers from ui.combat_view.panel_stats().
 """
 
 from __future__ import annotations
 
+import math
 import os
+import random
 import time
 
 from game.state import AUTO_SPEED
@@ -55,12 +73,98 @@ from ui.layout import Layout, Rect
 from ui.loop import Key, Mouse, Resize, View
 from ui.scene_pane import ScenePane
 from ui.story_pane import StoryPane
-from ui.term import DIM, Terminal
-from ui.widgets import draw_too_small
+from ui.term import DIM, TEXT, Terminal
+from ui.widgets import crack_cells, draw_big_text, draw_too_small
 
 DEATH_FADE = 0.8
 DEATH_HOLD = 0.6
 FADE_STEPS = 8
+MODE_FADE = 0.4          # ending_mode() and start(): each half of the fade (T10)
+
+# day_reset (T10)
+CRACK_GROW = 1.5         # the crack spreads over this long...
+CRACK_HOLD = 0.5         # ...then stays
+RESET_FADE = 0.6         # every fade to black in day_reset
+CLOCK_HOLD = 1.0         # on the first and the last time shown
+STEP_FIRST = 0.7         # the first hour step; each next one is STEP_FACTOR times as long
+STEP_FACTOR = 0.8
+STEP_FLOOR = 0.08
+DATE_HOLD = 1.5
+CRACK_COLOR = (250, 250, 250)
+CLOCK_COLOR = TEXT
+
+# day_reset blotch phase (T10c), between the crack and the clock
+BLOTCH_SECONDS = 4.0     # the whole phase (it ends once every cell is black after this)
+BLOTCH_SEEDS = 28        # how many blotches; they start few and far between, then faster
+BLOTCH_SEEDS_UNTIL = 3.0 # the last blotch starts here
+BLOTCH_SEED_CURVE = 0.4  # start of blotch k: SEEDS_UNTIL * (k / SEEDS) ** CURVE (< 1: more later)
+BLOTCH_GROW = 4.5        # a blotch growing this long would cover the whole right half
+BLOTCH_POWER = 2.0       # growth speeds up (radius ~ age ** POWER)
+BLOTCH_BLACK_BY = 3.4    # every cell has started to darken by now
+BLOTCH_JITTER = 0.08     # ragged edges: each cell darkens up to this much later
+BLOTCH_STEPS = ((0.0, (58, 58, 58)), (0.15, (32, 32, 32)), (0.35, (0, 0, 0)))  # age -> color
+BLOTCH_MAX = 5.5         # never longer than this
+BLOTCH_FPS = 15
+BLOTCH_CAP = 2400        # cells changed per frame, in reading order (runs of one grey: ~1 byte each)
+_BLACK = (0, 0, 0)
+
+
+def auto_wait(text: str, delay: float) -> float:
+    """How long auto mode waits after a story line: game.state.auto_wait (T9), or
+    delay * AUTO_SPEED while that doesn't exist yet."""
+    try:
+        from game.state import auto_wait as game_auto_wait
+    except ImportError:
+        return delay * AUTO_SPEED
+    return game_auto_wait(text, delay)
+
+
+# --------------------------------------------------------------------------
+# day_reset helpers (T10)
+# --------------------------------------------------------------------------
+
+def parse_time(text: str) -> int | None:
+    """"12:00 AM" -> minutes after midnight (0); "6:00 AM" -> 360. None if unreadable."""
+    try:
+        clock, half = str(text).strip().upper().split()
+        h, m = clock.split(":")
+        h, m = int(h), int(m)
+    except ValueError:
+        return None
+    if half not in ("AM", "PM") or not (1 <= h <= 12 and 0 <= m < 60):
+        return None
+    return (h % 12 + (12 if half == "PM" else 0)) * 60 + m
+
+
+def format_time(minutes: int) -> str:
+    """Minutes after midnight -> "11:00 PM" (the game's watch format)."""
+    minutes %= 24 * 60
+    h, m = divmod(minutes, 60)
+    return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def hour_steps(end_time: str, start_time: str, first: float = STEP_FIRST,
+               factor: float = STEP_FACTOR, floor: float = STEP_FLOOR):
+    """The clock running back from end_time to start_time, one hour at a time.
+
+    Returns (times, durations): times is every time shown, end_time first and
+    start_time last ("12:00 AM", "11:00 PM", ..., "6:00 AM": 19 entries);
+    durations[i] is how long step i (to times[i + 1]) stays on screen: `first`, then
+    each one `factor` times the one before, never under `floor`."""
+    end, start = parse_time(end_time), parse_time(start_time)
+    if end is None or start is None:
+        times = [str(end_time)] if end_time == start_time else [str(end_time), str(start_time)]
+    else:
+        back = (end - start) % (24 * 60)
+        times = [format_time(end - 60 * k) for k in range(back // 60 + 1)]
+        if back % 60:
+            times.append(format_time(start))
+    durations = []
+    d = first
+    for _ in range(len(times) - 1):
+        durations.append(max(floor, d))
+        d *= factor
+    return times, durations
 
 
 def fast_mode() -> bool:
@@ -167,6 +271,154 @@ class _Frame(View):
         self.inner.on_event(ev)
 
 
+class _CrackLayer:
+    """day_reset: a crack that spreads over the right half in CRACK_GROW seconds,
+    drawn over the art, the status box and any open box. Rebuilt if the window is
+    resized (same seed, same timing)."""
+
+    def __init__(self, ui: "TerminalUI", seed: int = 0) -> None:
+        self.ui = ui
+        self.seed = seed
+        self.t0 = None
+        self.rect = None
+        self.cells = []
+
+    def __call__(self, term, now: float) -> None:
+        r = self.ui._right()
+        if r is None or self.ui.layout.too_small:
+            return
+        if self.t0 is None:
+            self.t0 = now
+        if r != self.rect:
+            self.rect = r
+            self.cells = crack_cells(r.w, r.h, self.seed)
+        grown = (now - self.t0) / CRACK_GROW if CRACK_GROW > 0 else 1.0
+        for x, y, ch, t in self.cells:
+            if t > grown:
+                break
+            term.put(r.x + x, r.y + y, ch, CRACK_COLOR, (0, 0, 0), bold=True)
+
+
+def blotch_times(w: int, h: int, seed: int = 0) -> list[float]:
+    """When each cell of a w x h area (row by row) starts to darken: the moment the
+    nearest growing blotch reaches it. Blotches start one by one (few at first, then
+    faster), grow faster as they age, and have lumpy edges (each its own wobble
+    around its center), so the dark spreads in clusters, not scattered cells. Every
+    cell starts by BLOTCH_BLACK_BY. Uses its own Random, never the game's."""
+    rng = random.Random(seed)
+    n = w * h
+    if n <= 0:
+        return []
+    full = math.hypot(w / 2, h) or 1.0          # columns count half: cells are tall
+    seeds = []
+    for k in range(BLOTCH_SEEDS):
+        start = BLOTCH_SEEDS_UNTIL * (k / max(1, BLOTCH_SEEDS - 1)) ** BLOTCH_SEED_CURVE
+        seeds.append((rng.uniform(0, w - 1), rng.uniform(0, h - 1), start,
+                      rng.uniform(0.7, 1.3),                            # size
+                      rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)))
+    inv = 1 / BLOTCH_POWER
+    times = [BLOTCH_BLACK_BY] * n
+    for sx, sy, start, size, p1, p2 in seeds:
+        for y in range(h):
+            dy = y - sy
+            row = y * w
+            for x in range(w):
+                dx = (x - sx) / 2
+                d = math.hypot(dx, dy)
+                ang = math.atan2(dy, dx)
+                reach = size * (1 + 0.28 * math.sin(3 * ang + p1) + 0.18 * math.sin(5 * ang + p2))
+                t = start + BLOTCH_GROW * (d / (full * reach)) ** inv
+                if t < times[row + x]:
+                    times[row + x] = t
+    return [min(BLOTCH_BLACK_BY, t + rng.random() * BLOTCH_JITTER) for t in times]
+
+
+def blotch_color(age: float):
+    """The color of a cell `age` seconds after it started to darken (None: not yet)."""
+    color = None
+    for at, c in BLOTCH_STEPS:
+        if age >= at:
+            color = c
+    return color
+
+
+class _BlotchLayer:
+    """day_reset (T10c): dark blotches spread over the frozen right half. Each cell
+    goes light grey at its moment (blotch_times), then darker grey, then black, so
+    each blotch has a grey rim and a black middle. Each call is one frame and changes
+    at most BLOTCH_CAP cells, in reading order, so changes come in runs of one color
+    and a frame stays small. Drawn as ui._right_layer(term, rect, now)."""
+
+    def __init__(self, picture, rect, seed: int = 0) -> None:
+        self.seed = seed
+        self.t0 = None
+        self.done = False
+        self._setup(picture, rect)
+
+    def _setup(self, picture, rect) -> None:
+        self.rect = rect
+        n = rect.w * rect.h
+        self.original = list(picture) if picture is not None else [(" ", TEXT, _BLACK, 0)] * n
+        self.times = blotch_times(rect.w, rect.h, self.seed)
+        self.step_of = [-1] * n                  # index into BLOTCH_STEPS shown, -1 = the picture
+
+    def target(self, i: int, t: float) -> int:
+        age = t - self.times[i]
+        k = -1
+        for j, (at, _c) in enumerate(BLOTCH_STEPS):
+            if age >= at:
+                k = j
+        return k
+
+    def step(self, t: float) -> int:
+        """Advance to t seconds into the phase; returns how many cells changed."""
+        last = len(BLOTCH_STEPS) - 1
+        changed = 0
+        all_black = True
+        for i in range(len(self.step_of)):
+            k = self.target(i, t)
+            if k > self.step_of[i]:
+                if changed < BLOTCH_CAP:
+                    self.step_of[i] = k
+                    changed += 1
+            if self.step_of[i] != last:
+                all_black = False
+        if (t >= BLOTCH_SECONDS and all_black) or t >= BLOTCH_MAX:
+            self.done = True
+        return changed
+
+    def cell(self, i: int):
+        k = self.step_of[i]
+        if k < 0:
+            return self.original[i]
+        return (" ", TEXT, BLOTCH_STEPS[k][1], 0)
+
+    def __call__(self, term, rect, now: float) -> None:
+        if self.t0 is None:
+            self.t0 = now
+        if rect != self.rect:                  # resized: carry on over a blank picture
+            self._setup(None, rect)
+        self.step(now - self.t0)
+        r, w = self.rect, self.rect.w
+        for k in range(len(self.step_of)):
+            ch, fg, bg, attrs = self.cell(k)
+            y, x = divmod(k, w)
+            term.put(r.x + x, r.y + y, ch, fg, bg, bold=bool(attrs & 1), italic=bool(attrs & 2))
+
+
+class _UntilDone(View):
+    """Runs frames until `layer.done` (the frames themselves are drawn by the layer)."""
+
+    keeps_overlay = True
+
+    def __init__(self, layer) -> None:
+        self.layer = layer
+
+    def tick(self, now: float) -> None:
+        if self.layer.done:
+            self.done = True
+
+
 # --------------------------------------------------------------------------
 # TerminalUI
 # --------------------------------------------------------------------------
@@ -194,6 +446,8 @@ class TerminalUI(GameUI):
         self._inventory_enabled = True
         self._overlay_view_depth = 0    # > 0 while a view that draws its own box runs
         self._fade_active = 0           # > 0 while a set_dim fade runs
+        self._right_layer = None        # day_reset: (term, rect, now) drawn instead of the right half
+        self._resets = 0                # day_reset count (seeds the crack)
 
     # ---- lifecycle ------------------------------------------------------------
 
@@ -209,6 +463,8 @@ class TerminalUI(GameUI):
         if scene in self.scene_pane.scenes:
             self.scene_pane.set_scene(scene)
         self.relayout()
+        # begin black, then fade in (the title screen before this can't fade out)
+        self.fade(self._screen, 0.0, 1.0, duration=MODE_FADE)
         self._render()
 
     def stop(self) -> None:
@@ -225,6 +481,7 @@ class TerminalUI(GameUI):
         t = self.term
         self.layout = Layout(t.cols, t.rows, ending_mode=self._ending)
         lay = self.layout
+        self.story_pane.set_centered(self._ending)
         self.story_pane.set_rect(lay.story)
         if self.scene_pane is not None:
             self.scene_pane.set_rects(lay.art, lay.status, lay.overlay)
@@ -262,6 +519,12 @@ class TerminalUI(GameUI):
             return
         for y in range(lay.divider.y, lay.divider.bottom):
             term.put(lay.divider.x, y, "│", DIM)
+        if self._right_layer is not None:
+            # day_reset: the right half is black with the clock or the date on it
+            self.scene_pane.update(now)
+            term.fill(lay.right)
+            self._right_layer(term, lay.right, now)
+            return
         self.scene_pane.draw(term, now, panel=False)
         self._layer_open_overlay(term, now)
         for layer in self.extra_layers:
@@ -275,7 +538,7 @@ class TerminalUI(GameUI):
         menus.draw_open_menu(self, term, now)
 
     def _layer_top(self, term, now: float) -> None:
-        if not self._ending and not self.layout.too_small:
+        if not self._ending and not self.layout.too_small and self._right_layer is None:
             self.scene_pane.draw_panel(term, now)
 
     def layers(self, extra=None) -> list:
@@ -312,14 +575,14 @@ class TerminalUI(GameUI):
 
     # ---- helpers for the overlay modules -----------------------------------
 
-    def run(self, view: View, discard_input: bool = False):
+    def run(self, view: View, discard_input: bool = False, fps: int = 30):
         covers = not getattr(view, "keeps_overlay", False)
         dims = bool(getattr(view, "uses_dim", False))
         self._overlay_view_depth += covers
         self._fade_active += dims
         try:
             return loop.run_view(self.term, _Frame(self, view), self.overlay_rect, self.layers(),
-                                 discard_input=discard_input, clock=self.clock)
+                                 discard_input=discard_input, fps=fps, clock=self.clock)
         finally:
             self._overlay_view_depth -= covers
             self._fade_active -= dims
@@ -362,6 +625,15 @@ class TerminalUI(GameUI):
     def _right(self):
         return self.layout.right if self.layout is not None else None
 
+    def _capture_right(self) -> list:
+        """The right half as it is in the buffer now (the last frame drawn), row by row."""
+        r, t = self._right(), self.term
+        return [t.get(x, y) for y in range(r.y, r.bottom) for x in range(r.x, r.right)]
+
+    def _screen(self):
+        t = self.term
+        return Rect(0, 0, t.cols, t.rows)
+
     def _ensure_visible(self) -> None:
         """If death() left the right half black, fade it back in."""
         if not self._dark:
@@ -376,7 +648,7 @@ class TerminalUI(GameUI):
     # ---- story pane -----------------------------------------------------------
 
     def story(self, text: str, delay: float) -> None:
-        self.story_pane.add(text)
+        self.story_pane.add(text, gap=True)
         if self.state is not None and self.state.text_mode == "manual":
             self.story_pane.waiting = True
             try:
@@ -385,14 +657,14 @@ class TerminalUI(GameUI):
                 self.story_pane.waiting = False
             self._render()
         else:
-            self.run(_TimerView(delay * AUTO_SPEED))
+            self.run(_TimerView(auto_wait(text, delay)))
 
     def timed_line(self, text: str, seconds: float) -> None:
-        self.story_pane.add(text)
+        self.story_pane.add(text, gap=True)
         self.wait(seconds)
 
     def log(self, text: str) -> None:
-        self.story_pane.add(text)
+        self.story_pane.add(text, gap=True)
         self._render()
 
     def banner(self, block: str) -> None:
@@ -405,9 +677,12 @@ class TerminalUI(GameUI):
 
     def dots(self, count: int = 3, seconds: float = 1.0) -> None:
         """The original speed (1 s each by default) in both modes; every key and
-        click meanwhile is thrown away."""
-        for _ in range(count):
+        click meanwhile is thrown away. The "." lines stay together; the empty row
+        comes after the last one."""
+        for i in range(count):
             self.story_pane.add(".")
+            if i == count - 1:
+                self.story_pane.add_gap()
             self.wait(seconds, discard_input=True)       # never scaled by AUTO_SPEED
 
     def wait_continue(self, label: str = "Continue") -> None:
@@ -479,7 +754,8 @@ class TerminalUI(GameUI):
                      player_hp: float, player_max: float) -> None:
         from ui import combat_view
         self._ensure_visible()
-        self.scene_pane.freeze()
+        state = self.state
+        self.scene_pane.freeze(stats=lambda: combat_view.panel_stats(state))
         self._render()
         combat_view.begin(self, enemy, enemy_hp, enemy_max, player_hp, player_max)
 
@@ -514,12 +790,71 @@ class TerminalUI(GameUI):
         # stays black: the next set_scene() (or any overlay) fades it back in
 
     def ending_mode(self, on: bool) -> None:
+        """on: the right half goes away and the story pane takes the full width,
+        centered. Switching fades the whole screen to black, changes the layout, then
+        fades back in (MODE_FADE each way)."""
         from ui import menus
         on = bool(on)
+        switching = on != self._ending
+        if switching:
+            self.fade(self._screen, 1.0, 0.0, duration=MODE_FADE)
         if on:
             self.scene_pane.close_inventory()
             menus.discard_open(self)
             self._dark = False
         self._ending = on
         self.relayout()
+        if switching:
+            self.term.set_dim(self._screen(), 0.0)      # still black after the relayout
+            self.fade(self._screen, 0.0, 1.0, duration=MODE_FADE)
+        self._render()
+
+    def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None:
+        """The hour-24 restart: a crack, the clock running back, the date (if given),
+        then the right half stays black like after death(); the next set_scene()
+        fades it back in. Input is thrown away; the story pane stays visible."""
+        from ui import menus
+        self.scene_pane.close_inventory()
+        if self._right() is None:             # ending mode: nothing to show it on
+            menus.discard_open(self)
+            return
+        self._resets += 1
+        shown = [str(end_time)]
+
+        def show(term, rect, now):
+            draw_big_text(term, rect, shown[0], CLOCK_COLOR)
+
+        try:
+            # 1. the crack spreads over everything on the right
+            if not self._dark:
+                crack = _CrackLayer(self, seed=self._resets)
+                self.wait(CRACK_GROW + CRACK_HOLD, [crack])
+                # 2. the picture freezes; dark blotches spread over it until it is black
+                blotches = _BlotchLayer(self._capture_right(), self._right(), seed=self._resets)
+                self._right_layer = blotches
+                self.run(_UntilDone(blotches), discard_input=True, fps=BLOTCH_FPS)
+            menus.discard_open(self)
+            self._dark = False
+            # 3. the clock runs back from black, slowly at first
+            times, durations = hour_steps(end_time, start_time)
+            self._right_layer = show
+            self.term.set_dim(self._right(), 1.0)
+            self.wait(CLOCK_HOLD)
+            for t, d in zip(times[1:], durations):
+                shown[0] = t
+                self.wait(d)
+            self.wait(CLOCK_HOLD)
+            # 4. the date
+            if date_text is not None:
+                self.fade(self._right, 1.0, 0.0, duration=RESET_FADE)
+                shown[0] = str(date_text)
+                self.term.set_dim(self._right(), 1.0)
+                self.wait(DATE_HOLD)
+            # 5. black; the game sets the beach scene next, which fades in
+            self.fade(self._right, 1.0, 0.0, duration=RESET_FADE)
+        finally:
+            self._right_layer = None
+            self._dark = True
+            if self._right() is not None:
+                self.term.set_dim(self._right(), 0.0)
         self._render()

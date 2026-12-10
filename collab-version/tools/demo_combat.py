@@ -11,6 +11,18 @@ Uses its own scripted rules, not game.mechanics, so every event type shows up:
   3. Guardian Beast: a boss fight with Run disabled, ending in a loss
      (end "lose" returns at once; the demo then fades the right half like death())
 
+While a fight runs, the status box shows the Combat stats panel (T10): the
+player's gear and Attack / Block / Heal / Focus / Armor, the same numbers the
+hover text shows; Attack includes the focus while focused. The hover text is
+exactly "Attack - deal damage [8]", "Block - block damage [5]", "Heal -
+recover health [5]", "Focus - increase damage for one turn [+5]" and "Run - try
+to escape the battle" (T10b/T10c), with the number in red, blue, green and
+orange; the panel uses the same colors.
+
+Every attack (T10c): the attacker's symbol slides quickly toward the other side,
+to where the opponent's HP bar starts; the hit (red flash, "-X" or "blocked")
+lands when it gets there, then it slides back. Both the player and the enemy do it.
+
 By default the player's choices are scripted too: the demo moves the mouse
 over the button (so its help text shows) and clicks it. Pass --play to choose
 yourself (mouse, arrows, 1-5, Enter). Ctrl-C quits and leaves the terminal clean.
@@ -23,10 +35,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from art.scenes import SCENES  # noqa: E402
+from game.state import GameState  # noqa: E402
 from ui import combat_view  # noqa: E402
 from ui.layout import Layout  # noqa: E402
 from ui.loop import Mouse, View, fade, run_view, wait  # noqa: E402
-from ui.term import BLACK, BOX_BORDER, DIM, TEXT, Terminal  # noqa: E402
+from ui.scene_pane import draw_combat_stats  # noqa: E402
+from ui.term import DIM, TEXT, Terminal  # noqa: E402
 from ui.widgets import draw_box, draw_too_small, wrap_text  # noqa: E402
 
 PLAYER_MAX = 20
@@ -43,6 +57,7 @@ class StandInUI:
         self.scripted = scripted
         self.choices = []          # scripted choices for the next combat_choose calls
         self.scene = SCENES["forest"]
+        self.state = GameState()   # gear for the Combat stats panel and the hover text
 
     # ---- the ui object ----------------------------------------------------------------
     def relayout(self):
@@ -97,10 +112,10 @@ class StandInUI:
                     term.put(ox + i, oy + j, ch, TEXT if key == " " else sc.palette[key])
         st = lay.status
         if self.frozen:
-            draw_box(term, st, bg=BLACK, border=BOX_BORDER)
+            draw_combat_stats(term, st, combat_view.panel_stats(self.state))
         else:
             draw_box(term, st, "Status")
-            term.put(st.x + 2, st.y + 2, "(stand-in status box: frozen while combat runs)", DIM)
+            term.put(st.x + 2, st.y + 2, "(stand-in status box: the Combat stats panel during a fight)", DIM)
 
 
 class ScriptedClicks(View):
@@ -264,6 +279,7 @@ def main():
     results = []
     with Terminal() as term:
         ui = StandInUI(term, scripted)
+        ui.state.weapon, ui.state.weapon_dmg = "Wooden Spear", 2
         ui.log("Fight 1: a wolf. Every event type shows up in this one.")
         ui.choices = ["focus", "attack", "block", "heal", "attack", "attack", "attack",
                       "attack", "attack", "attack", "attack", "attack"]
@@ -278,6 +294,9 @@ def main():
         ui.wait(0.8)
 
         ui.log("")
+        ui.state.weapon, ui.state.weapon_dmg = "Magic Spear", 6
+        ui.state.armor_name, ui.state.armor = "Magic Tunic", 5
+        ui.state.inventory = ui.state.inventory + ("Shield",)
         ui.log("Fight 3: the Guardian Beast. Run is disabled (hover it to see why).")
         ui.choices = ["run", "attack", "focus", "attack", "attack"]
         result = fight(ui, "Guardian Beast", 100, 8, 20, ["attack"], can_run=False, p_atk=6)

@@ -10,7 +10,6 @@ import unittest
 from unittest import mock
 
 from art.scenes import PALETTE, SCENES, ground_style
-from game.mechanics import COMBAT_HELP
 from game.state import AUTO_SPEED, GameState
 from ui import combat_view, hunt_view, menus
 from ui.layout import Layout, Rect
@@ -295,6 +294,19 @@ class TestWrappedTooltips(unittest.TestCase):
             self.assertLessEqual(r.bottom, g.tooltip_y)
 
     def test_combat_help_fits_the_minimum_box(self):
+        # T10: long help texts patched in, so this tests the 3-row case whatever
+        # game.mechanics.COMBAT_HELP says after T9's shorter wording
+        long_help = {
+            "attack": "Attack - does as much damage as your weapon to the enemy (no weapon means only 0.5 damage)",
+            "block": "Block - Blocks 2 damage from the enemy (5 if you have a shield)",
+            "heal": "Heal - Recovers 2 health (5 if you have a Magic Tunic)",
+            "focus": "Focus - +2 damage for one turn (5 if you have a Magic Spear)",
+            "run": "Run - Allows you to escape the battle; doesn't always work",
+        }
+        with mock.patch.object(combat_view, "help_texts", lambda stats: dict(long_help)):
+            self._check_minimum_box(long_help)
+
+    def _check_minimum_box(self, help_text):
         box = Layout(120, 34).overlay
         lay = combat_view.layout_for(box)
         self.assertEqual(lay.tooltip_lines, 3)
@@ -309,7 +321,7 @@ class TestWrappedTooltips(unittest.TestCase):
         combat_view.draw_combat(term, box, 0.0, st, choosing=True)
         rows = ["".join(term.get(x, y)[0] for x in range(box.x + 1, box.right - 1)).strip()
                 for y in range(lay.tooltip_y, lay.tooltip_y + lay.tooltip_lines)]
-        self.assertEqual(" ".join(r for r in rows if r), COMBAT_HELP["attack"])
+        self.assertEqual(" ".join(r for r in rows if r), help_text["attack"])
         run = st.group.buttons[4]
         self.assertIn("Run", "".join(term.get(x, run.rect.y)[0] for x in range(run.rect.x, run.rect.right)))
 

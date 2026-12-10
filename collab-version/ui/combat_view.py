@@ -4,9 +4,21 @@ Top part of the box: the arena. A ground line with "@" on the left and the
 enemy's first letter (uppercase) on the right, each with an HP bar above it.
 Bottom part: Attack / Block / Heal / Focus as a 2x2 grid and a smaller Run
 button centered below. The box's bottom lines show the hovered button's help
-text (game.mechanics.COMBAT_HELP), wrapped onto up to 3 rows; the rows are kept
-for the longest help text, so the buttons don't move while hovering. When the
-box is too short for that (the 46x16 minimum), Run becomes a one-row button.
+text, wrapped onto up to 3 rows; the rows are kept for the longest help text, so
+the buttons don't move while hovering. When the box is too short for that (the
+46x16 minimum), Run becomes a one-row button.
+
+Help text and stats (T10): the help text is
+game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), exactly
+"Attack - deal damage [8]", "Block - block damage [2]", "Heal - recover health
+[5]", "Focus - increase damage for one turn [+5]" (HELP_TEMPLATES). While the player
+is focused (focus_on until focus_off), Attack includes the pending focus ("[13]"
+with a Magic Spear). The bracketed number is drawn in VALUE_COLORS: Attack BAD,
+Block BLOCK, Heal GOOD, Focus FOCUS (T10b).
+live_stats() gives those numbers; the status box's "Combat stats" panel
+(ui.scene_pane) shows the same ones through panel_stats(). Both T9 functions are
+imported when used; until T9 is merged, stats come from state.snapshot()
+(fallback_stats) and HELP_TEMPLATES are formatted here (both stand-ins).
 The ground is "▔" in the scene's ground color (art.scenes.ground_style).
 
 Called by TerminalUI (T4) with the ui object described in T4 requirement 6;
@@ -24,8 +36,14 @@ animation is stored with its start time, so whichever view is running (choose,
 event, end) keeps drawing it: a floating "-2" that outlasts its event keeps
 fading while the buttons are waiting for the next choice.
 
+Attack slide (T10c): on a "damage" or "blocked" event the attacker (the side other
+than `who`) slides toward the opponent, SLIDE_OUT out to where the opponent's HP bar
+starts, then SLIDE_BACK back; the flash, the "-X" / "blocked" and the HP change land
+on the target when it gets there, so the event still takes about 0.7 s.
+
 Pure helpers (tested without a terminal): fmt_num, bar_color, bar_cells,
-enemy_symbol, compute_layout, Side.apply / Side.color.
+enemy_symbol, compute_layout, Side.apply / Side.color, fallback_stats, help_texts,
+slide_fraction.
 """
 
 from __future__ import annotations
@@ -33,9 +51,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from art.scenes import ground_style
-from game.mechanics import COMBAT_HELP
 from ui.layout import Rect
 from ui.loop import Key, Mouse, Tween, View
+from ui.scene_pane import VALUE_COLORS
 from ui.term import BAD, BLACK, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, TEXT
 from ui.widgets import (Button, ButtonGroup, draw_box, draw_text_centered, draw_tooltip,
                         tooltip_lines, tooltip_width, wrap_text)
@@ -45,6 +63,8 @@ FLASH_SECONDS = 0.4          # damage / heal flash on the symbol
 FLOAT_IN, FLOAT_HOLD, FLOAT_OUT = 0.15, 0.35, 0.2   # floating "+X" / "-X" (~0.7 s)
 BAR_SECONDS = 0.4            # HP bar animation
 EVENT_SECONDS = 0.55         # damage / heal / blocked: event() returns after this
+SLIDE_OUT = 0.15             # attack slide (T10c): the attacker's symbol slides toward the
+SLIDE_BACK = 0.15            # opponent, the hit lands there, then it slides back
 STATE_SECONDS = 0.3          # block_on/off, focus_on/off: just the color change
 BEGIN_SECONDS = 0.45         # bars fill up when the fight starts
 END_HOLD = 1.2               # win/fled message stays at least this long (or until Enter/click)
@@ -120,10 +140,12 @@ BUTTON_H = 3
 COMPACT_RUN_H = 1               # Run as a one-row button when the box is short
 
 
-def tip_lines_for(width: int) -> int:
-    """Rows the help line needs in a box this wide: the longest help text wrapped (1-3)."""
-    texts = list(COMBAT_HELP.values()) + [RUN_DISABLED, HINT]
-    return tooltip_lines(texts, tooltip_width(width), MAX_TIP_LINES)
+def tip_lines_for(width: int, texts=None) -> int:
+    """Rows the help line needs in a box this wide: the longest help text wrapped (1-3).
+    texts: the help texts that can show (default: those of the current fight)."""
+    if texts is None:
+        texts = all_help_texts(_state)
+    return tooltip_lines(list(texts), tooltip_width(width), MAX_TIP_LINES)
 
 
 def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
@@ -175,9 +197,145 @@ def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
     return CombatLayout(box, arena, ground_y, symbol_y, bar_y, label_y, buttons, tooltip_y, tip_lines)
 
 
-def layout_for(box: Rect) -> CombatLayout:
-    """compute_layout with as many help rows as this box's width needs."""
-    return compute_layout(box, tip_lines_for(box.w))
+def layout_for(box: Rect, st: "CombatState | None" = None) -> CombatLayout:
+    """compute_layout with as many help rows as this box's width needs. The rows are
+    counted for every help text the fight can show (focused or not), so the buttons
+    never move during a fight."""
+    return compute_layout(box, tip_lines_for(box.w, all_help_texts(st or _state)))
+
+
+# ---------------------------------------------------------------------------------------
+#                              Combat stats and help text (T10)
+# ---------------------------------------------------------------------------------------
+STAT_KEYS = ("attack", "block", "heal", "focus", "armor")
+DEFAULT_STATS = {"attack": 0.5, "block": 2, "heal": 2, "focus": 2, "armor": 0,
+                 "gear": [{"slot": "Weapon", "name": "None", "effect": "0.5 attack"}]}
+
+
+def fallback_stats(snap: dict) -> dict:
+    """A stand-in for game.mechanics.combat_stats (T9) built from state.snapshot(),
+    with the rules fight() used in 2022. Only used while combat_stats is missing."""
+    items = tuple(snap.get("items") or ())
+    weapon, armor_name = snap.get("weapon"), snap.get("armor_name")
+    attack = float(snap.get("attack", 0.5)) if weapon else 0.5
+    armor = float(snap.get("armor", 0))
+    block = 2 + (3 if "Shield" in items else 0)
+    heal = 5 if armor_name == "Magic Tunic" else 2
+    focus = 5 if weapon == "Magic Spear" else 2
+    w_effect = f"{fmt_num(attack)} attack" + (f", +{fmt_num(focus)} focus" if focus != 2 else "")
+    gear = [{"slot": "Weapon", "name": weapon or "None", "effect": w_effect}]
+    if armor_name:
+        a_effect = f"{fmt_num(armor)} armor" + (f", heal {fmt_num(heal)}" if heal != 2 else "")
+        gear.append({"slot": "Armor", "name": armor_name, "effect": a_effect})
+    if "Shield" in items:
+        gear.append({"slot": "Shield", "name": "Shield", "effect": "+3 block"})
+    return {"attack": attack, "block": block, "heal": heal, "focus": focus, "armor": armor,
+            "gear": gear}
+
+
+def stats_for(state) -> dict:
+    """game.mechanics.combat_stats(state) (T9), or fallback_stats until it exists."""
+    if state is None:
+        return dict(DEFAULT_STATS)
+    try:
+        from game.mechanics import combat_stats
+    except ImportError:
+        return fallback_stats(state.snapshot())
+    return combat_stats(state)
+
+
+class _Nums(dict):
+    """str.format_map helper: numbers shown with fmt_num; unknown keys stay as written."""
+
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+# The hover text (T10b): exactly these, with the player's current numbers. T9's
+# format_combat_help produces the same strings; these are used until it exists.
+HELP_TEMPLATES = {
+    "attack": "Attack - deal damage [{attack}]",
+    "block": "Block - block damage [{block}]",
+    "heal": "Heal - recover health [{heal}]",
+    "focus": "Focus - increase damage for one turn [+{focus}]",
+    "run": "Run - try to escape the battle",
+}
+# Colors of the bracketed numbers: VALUE_COLORS (ui.scene_pane), shared with the
+# Combat stats panel. Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS.
+
+
+def help_texts(stats: dict) -> dict:
+    """action -> hover text: game.mechanics.format_combat_help(stats) (T9). Until it
+    exists, HELP_TEMPLATES formatted here (numbers without ".0")."""
+    try:
+        from game.mechanics import format_combat_help
+    except ImportError:
+        nums = _Nums({k: fmt_num(v) for k, v in stats.items()
+                      if isinstance(v, (int, float)) and not isinstance(v, bool)})
+        return {k: v.format_map(nums) for k, v in HELP_TEMPLATES.items()}
+    return format_combat_help(stats)
+
+
+def help_segments(action: str, text: str) -> list:
+    """A hover text as draw_tooltip segments: the number in the last [...] in its
+    VALUE_COLORS color (Focus's "+" included), everything else in the default color."""
+    color = VALUE_COLORS.get(action)
+    if not text or color is None:
+        return [(text or "", None)]
+    i, j = text.rfind("["), text.rfind("]")
+    if i < 0 or j < i + 1:
+        return [(text, None)]
+    return [(text[: i + 1], None), (text[i + 1: j], color), (text[j:], None)]
+
+
+def _hovered_action(group) -> str | None:
+    """Which action's help shows (the same button ButtonGroup.hovered_tooltip picks)."""
+    for i in (group.hover, group.focus):
+        if i is not None and group.buttons[i].tooltip:
+            return ACTIONS[i] if i < len(ACTIONS) else None
+    return None
+
+
+def _base_stats(st: "CombatState") -> dict:
+    return dict(st.stats_fn()) if st.stats_fn is not None else dict(DEFAULT_STATS)
+
+
+def is_focused(st: "CombatState | None" = None) -> bool:
+    st = st or _state
+    return "focus" in st.player.modes
+
+
+def live_stats(st: "CombatState | None" = None) -> dict:
+    """The fight's stats right now: combat_stats, with Attack including the pending
+    focus while the player is focused (between focus_on and focus_off)."""
+    st = st or _state
+    stats = _base_stats(st)
+    if is_focused(st):
+        extra = st.player.focus_amount or stats.get("focus", 0)
+        stats["attack"] = stats.get("attack", 0) + extra
+    return stats
+
+
+def panel_stats(state=None) -> dict:
+    """What the status box's Combat stats panel shows: live_stats() plus
+    "focused": bool. Before begin() (no fight running) it comes from `state`."""
+    if _state.active or state is None:
+        stats = live_stats(_state)
+        stats["focused"] = is_focused(_state)
+    else:
+        stats = stats_for(state)
+        stats["focused"] = False
+    return stats
+
+
+def all_help_texts(st: "CombatState") -> list:
+    """Every help text the fight can show, focused or not (sizes the help rows)."""
+    base = _base_stats(st)
+    texts = list(help_texts(base).values())
+    focused = dict(base)
+    focused["attack"] = base.get("attack", 0) + (st.player.focus_amount or base.get("focus", 0))
+    texts.append(help_texts(focused).get("attack", ""))
+    return texts + [RUN_DISABLED, HINT]
 
 
 # ---------------------------------------------------------------------------------------
@@ -214,6 +372,7 @@ class Side:
     flash: tuple | None = None                  # (color, start time)
     floats: list = field(default_factory=list)
     bar: Tween | None = None
+    focus_amount: float = 0                     # from the last focus_on event
 
     # ---- what to draw -----------------------------------------------------------------
     def state_color(self):
@@ -233,6 +392,12 @@ class Side:
         if self.bar is None or self.bar.done(now):
             return self.hp
         return self.bar.value(now)
+
+    def hp_at(self, now: float) -> float:
+        """The HP the numbers show: the old value until a delayed hit lands (T10c)."""
+        if self.bar is not None and now < self.bar.t0:
+            return self.bar.start
+        return self.hp
 
     # ---- events -----------------------------------------------------------------------
     def set_hp(self, hp: float, now: float) -> None:
@@ -263,6 +428,8 @@ class Side:
             return EVENT_SECONDS
         if kind in ("block_on", "focus_on"):
             mode = kind[:-3]
+            if mode == "focus":
+                self.focus_amount = amount or 0
             if mode in self.modes:
                 self.modes.remove(mode)
             self.modes.append(mode)
@@ -285,6 +452,8 @@ class CombatState:
         self.can_run = True
         self.active = False
         self.scene: str | None = None            # ground color
+        self.stats_fn = None                      # () -> combat_stats dict (T10)
+        self.slide: tuple[str, float] | None = None   # (attacker "player" | "enemy", start)
 
     def side(self, who: str) -> Side:
         return self.player if who == "player" else self.foe
@@ -294,14 +463,16 @@ class CombatState:
 
     def ensure_group(self, lay: CombatLayout) -> ButtonGroup:
         """One ButtonGroup for the whole fight, so hover and keyboard focus carry over."""
+        texts = help_texts(live_stats(self))
         if self.group is None:
-            buttons = [Button(LABELS[a], lay.buttons[a], tooltip=COMBAT_HELP.get(a)) for a in ACTIONS]
+            buttons = [Button(LABELS[a], lay.buttons[a]) for a in ACTIONS]
             self.group = ButtonGroup(buttons)
         for a, b in zip(ACTIONS, self.group.buttons):
             b.rect = lay.buttons[a]
+            b.tooltip = texts.get(a)
         run = self.group.buttons[ACTIONS.index("run")]
         run.disabled = not self.can_run
-        run.tooltip = RUN_DISABLED if run.disabled else COMBAT_HELP.get("run")
+        run.tooltip = RUN_DISABLED if run.disabled else texts.get("run")
         if run.disabled and self.group.focus == ACTIONS.index("run"):
             self.group.focus = None
         return self.group
@@ -315,10 +486,11 @@ _state = CombatState()
 # ---------------------------------------------------------------------------------------
 def _draw_bar(term, x: int, y: int, width: int, side: Side, now: float) -> None:
     filled = bar_cells(side.shown_hp(now), side.max_hp, width)
-    color = bar_color(side.hp, side.max_hp)
+    hp = side.hp_at(now)
+    color = bar_color(hp, side.max_hp)
     term.put(x, y, "█" * filled, color, BLACK)
     term.put(x + filled, y, "░" * (width - filled), DIM, BLACK)
-    term.put(x + width + 1, y, f"{fmt_num(side.hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
+    term.put(x + width + 1, y, f"{fmt_num(hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
 
 
 def _draw_floats(term, side: Side, sym_x: int, y: int, right: bool, now: float) -> None:
@@ -331,6 +503,20 @@ def _draw_floats(term, side: Side, sym_x: int, y: int, right: bool, now: float) 
         color = _lerp(BLACK, f.color, a)
         x = sym_x + 2 if right else sym_x - 1 - len(f.text)
         term.put(x, y, f.text, color, BLACK, bold=True)
+
+
+def slide_fraction(st: "CombatState", who: str, now: float) -> float:
+    """How far `who`'s symbol is along its attack slide: 0 at home, 1 at the far point
+    (reached SLIDE_OUT after the start, quick at first), back to 0 SLIDE_BACK later."""
+    if st.slide is None or st.slide[0] != who:
+        return 0.0
+    t = now - st.slide[1]
+    if t < 0 or t >= SLIDE_OUT + SLIDE_BACK:
+        return 0.0
+    if t < SLIDE_OUT:
+        u = t / SLIDE_OUT
+        return 1 - (1 - u) ** 2
+    return 1 - (t - SLIDE_OUT) / SLIDE_BACK
 
 
 def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
@@ -360,8 +546,13 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
         name = st.title()[: bar_w + 1 + num_w]
         term.put(ex, lay.label_y, name, DIM, BLACK)
     if lay.symbol_y >= a.y:
-        term.put(p_sym, lay.symbol_y, "@", st.player.color(now), BLACK, bold=True)
-        term.put(e_sym, lay.symbol_y, st.foe.symbol, st.foe.color(now), BLACK, bold=True)
+        # attack slide (T10c): to where the opponent's HP bar starts (the player to the
+        # enemy bar's left end; the enemy the same distance the other way), and back
+        reach = max(0, ex - p_sym)
+        p_x = p_sym + round(reach * slide_fraction(st, "player", now))
+        e_x = e_sym - round(reach * slide_fraction(st, "enemy", now))
+        term.put(p_x, lay.symbol_y, "@", st.player.color(now), BLACK, bold=True)
+        term.put(e_x, lay.symbol_y, st.foe.symbol, st.foe.color(now), BLACK, bold=True)
         _draw_floats(term, st.player, p_sym, lay.symbol_y, True, now)
         _draw_floats(term, st.foe, e_sym, lay.symbol_y, False, now)
 
@@ -369,14 +560,17 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
 def draw_combat(term, rect, now: float, st: CombatState | None = None, choosing: bool = False) -> CombatLayout:
     """The whole box: border, arena, buttons and the help line."""
     st = st or _state
-    lay = layout_for(rect)
+    lay = layout_for(rect, st)
     draw_box(term, rect, title=st.title())
     draw_arena(term, lay, st, now)
     group = st.ensure_group(lay)
     group.draw(term)
     tip = group.hovered_tooltip() if (choosing or group.hover is not None) else None
     if tip:
-        draw_tooltip(term, rect, tip, TEXT, lay.tooltip_lines)
+        action = _hovered_action(group)
+        run_off = action == "run" and group.buttons[ACTIONS.index("run")].disabled
+        segs = [(tip, None)] if run_off else help_segments(action, tip)
+        draw_tooltip(term, rect, segs, TEXT, lay.tooltip_lines)
     elif choosing:
         draw_tooltip(term, rect, HINT, DIM, lay.tooltip_lines)
     return lay
@@ -511,6 +705,9 @@ def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max) -> None:
     _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max)
     _state.active = True
     _state.scene = getattr(getattr(ui, "scene_pane", None), "scene", None)
+    state = getattr(ui, "state", None)
+    if state is not None:
+        _state.stats_fn = lambda: stats_for(state)
     st = _state
     menus.set_open(ui, _OpenCombat(st))      # stays drawn between combat calls
 
@@ -532,9 +729,20 @@ def choose(ui, can_run) -> str:
 
 
 def event(ui, who, kind, amount=0, hp=None) -> None:
+    """damage / blocked (T10c): the attacker (the other side) slides over first; the
+    flash, the "-X" or "blocked" and the HP change land when it gets there."""
     st = _state
     side = st.side(who)
-    ui.run(TimedView(st, lambda now: side.apply(kind, amount, hp, now)))
+    if kind in ("damage", "blocked"):
+        attacker = "enemy" if who == "player" else "player"
+
+        def start(now):
+            st.slide = (attacker, now)
+            return SLIDE_OUT + side.apply(kind, amount, hp, now + SLIDE_OUT)
+    else:
+        def start(now):
+            return side.apply(kind, amount, hp, now)
+    ui.run(TimedView(st, start))
 
 
 def end(ui, result, message="") -> None:

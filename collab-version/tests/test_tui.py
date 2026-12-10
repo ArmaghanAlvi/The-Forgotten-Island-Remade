@@ -117,8 +117,9 @@ class TestLifecycleAndLayout(TuiTestCase):
         ui.ending_mode(True)
         self.assertEqual(ui.layout.story, Rect(1, 0, 118, 34))
         self.assertIsNone(ui.layout.right)
-        ui.log("x" * 100)
-        self.assertEqual(self.screen(Rect(1, 0, 100, 1)), "x" * 100)
+        ui.log("x" * 100)                        # T10: centered (wraps at min(100, w - 4))
+        y = len(ui.story_pane.visible_rows()) - 2   # the last row is the gap
+        self.assertEqual(self.screen(Rect(1 + 9, y, 100, 1)), "x" * 100)
         self.assertNotIn("Status", self.screen())
         r = ui.overlay_rect()                    # menus still get a centered box
         self.assertEqual((r.w, r.h), (Layout(120, 34).overlay.w, Layout(120, 34).overlay.h))
@@ -136,16 +137,20 @@ class TestStoryCalls(TuiTestCase):
             seen.append(getattr(view, "seconds", None))
             return real_run(view, discard_input)
 
-        with mock.patch.object(self.ui, "run", run):
+        import game.state
+        # T10: without game.state.auto_wait (before T9's merge) it is delay * AUTO_SPEED
+        with mock.patch.object(self.ui, "run", run), \
+                mock.patch.dict(game.state.__dict__):
+            game.state.__dict__.pop("auto_wait", None)
             self.ui.story("auto line", 2)
         self.assertAlmostEqual(seen[0], 2 * AUTO_SPEED)
-        self.assertEqual(self.ui.story_pane.wrapped()[-1][0], "auto line")
+        self.assertEqual(self.ui.story_pane.wrapped()[-2][0], "auto line")
 
     def test_manual_story_waits_for_enter(self):
         self.state.text_mode = "manual"
         self.send(b"\r")
         self.ui.story("manual line", 5)
-        self.assertEqual([r[0] for r in self.ui.story_pane.wrapped()], ["manual line"])
+        self.assertEqual([r[0] for r in self.ui.story_pane.wrapped()], ["manual line", ""])
         self.assertFalse(self.ui.story_pane.waiting)
 
     def test_manual_story_click_on_story_pane(self):
@@ -175,7 +180,8 @@ class TestStoryCalls(TuiTestCase):
         self.ui.log("logged")
         self.ui.banner("\n+--+\n|  |\n+--+\n")
         rows = [r[0] for r in self.ui.story_pane.wrapped()]
-        self.assertEqual(rows, [".", ".", ".", "timed", "logged", "+--+", "|  |", "+--+"])
+        # T10: an empty row after each line and after the group of dots, none after banners
+        self.assertEqual(rows, [".", ".", ".", "", "timed", "", "logged", "", "+--+", "|  |", "+--+"])
         self.ui.clear_story()
         self.assertEqual(self.ui.story_pane.wrapped(), [])
 
@@ -245,11 +251,13 @@ class TestFlashesInFrames(TuiTestCase):
         fake.choose = lambda ui, can_run: "attack"
         fake.event = lambda ui, *a: calls.append(("event", a))
         fake.end = lambda ui, result, message: calls.append(("end", result, message, ui.scene_pane.frozen))
+        fake.panel_stats = lambda state: {"attack": 1, "gear": [], "focused": False}
         with mock.patch.dict(sys.modules, {"ui.combat_view": fake}), \
                 mock.patch.object(ui_pkg, "combat_view", fake, create=True):
             self.ui.combat_begin("Wolf", 10, 10, 20, 20)
             st = self.ui.layout.status
-            self.assertNotIn("Health", self.screen(st))     # blacked out
+            self.assertNotIn("Health", self.screen(st))     # the Combat stats panel instead (T10)
+            self.assertIn("Combat stats", self.screen(st))
             self.state.hp = 11
             self.ui._render()
             self.assertEqual(self.ui.scene_pane.flashes, {})
