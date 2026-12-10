@@ -1,7 +1,11 @@
 """Hunting / fishing minigame in the overlay box (ticket T6, contract sections 3 and 7).
 
-    hunt(ui, kind, animal, delay, window) -> "hit" | "early" | "late"
+    hunt(ui, kind, animal, delay, window, sanity_miss=False) -> "hit" | "early" | "late" | "missed"
     hunt_result(ui, text)
+
+Sanity miss (T12): the game rolls it before calling. If the press is on time (a hit)
+but sanity_miss is True, the letter blinks and vanishes as on a late shot, the box
+shows MISSED_TEXT ("You...missed?") and hunt() returns "missed".
 
 The ui object is TerminalUI (T4 requirement 6): ui.term, ui.layout, ui.run(view).
 ui.log(text) is used, if present, to put the old intro lines in the story pane.
@@ -56,6 +60,7 @@ INSTRUCTIONS = {
 TITLES = {"hunt": "Hunting", "fish": "Fishing"}
 GROUND = {"hunt": "─", "fish": "~"}   # the line's character; its color comes from the scene
 CONTINUE = "Continue"
+MISSED_TEXT = "You...missed?"
 
 _last_kind = "hunt"     # hunt_result() has no kind argument; it reuses the last hunt's
 _last_scene = None      # ... and the last hunt's scene (ground color)
@@ -154,8 +159,9 @@ class HuntView(View):
     EARLY_STEP = 0.15
 
     def __init__(self, kind: str, animal: str, delay: float, window: tuple[float, float],
-                 clock=time.monotonic, scene: str | None = None) -> None:
+                 clock=time.monotonic, scene: str | None = None, sanity_miss: bool = False) -> None:
         self.kind = _kind(kind)
+        self.sanity_miss = bool(sanity_miss)
         self.scene = scene
         self.animal = animal
         self.letter = (animal[:1] or "?").upper()
@@ -192,15 +198,17 @@ class HuntView(View):
     def _anim_duration(self) -> float:
         if self.outcome == "hit":
             return self.HIT_HOLD + self.HIT_FADE
-        if self.outcome == "late":
+        if self.outcome in ("late", "missed"):
             return 2 * self.BLINK * self.BLINKS
         return self.EARLY_FLASH
 
     def _finish(self, outcome: str, t: float) -> None:
+        if outcome == "hit" and self.sanity_miss:
+            outcome = "missed"              # on time, but the shot goes wide (T12)
         self.outcome = outcome
         self.phase = "anim_" + outcome
         self.anim_t0 = t
-        if outcome == "hit" or (outcome == "early" and self.appeared_at is not None
+        if outcome in ("hit", "missed") or (outcome == "early" and self.appeared_at is not None
                                 and self.pressed_at is not None):
             self.reaction = self.pressed_at - self.appeared_at
 
@@ -261,7 +269,7 @@ class HuntView(View):
                 return BAD
             k = min(self.FADE_STEPS, int((e - self.HIT_HOLD) / self.HIT_FADE * self.FADE_STEPS))
             return None if k >= self.FADE_STEPS else _lerp(BAD, BLACK, k / self.FADE_STEPS)
-        if self.phase == "anim_late":
+        if self.phase in ("anim_late", "anim_missed"):
             half = int(e / self.BLINK)
             return TEXT if half < 2 * self.BLINKS and half % 2 == 1 else None
         return None                      # waiting, or early: no letter
@@ -290,6 +298,8 @@ class HuntView(View):
             step = int((now - self.anim_t0) / self.EARLY_STEP)
             if step % 2 == 0:
                 draw_text_centered(term, rect, geo.flash_y, "Too early!", BAD, bold=True)
+        elif self.phase == "anim_missed":
+            draw_text_centered(term, rect, geo.flash_y, MISSED_TEXT, TEXT)
 
         self._draw_instructions(term, rect, geo)
 
@@ -393,7 +403,7 @@ def _flush_hook(term, callback):
 
 
 def play(ui, kind: str, animal: str, delay: float, window: tuple[float, float],
-         clock=time.monotonic) -> HuntView:
+         clock=time.monotonic, sanity_miss: bool = False) -> HuntView:
     """Run one round and return the finished view (result, reaction time)."""
     from game.mechanics import hunt_intro
 
@@ -407,7 +417,7 @@ def play(ui, kind: str, animal: str, delay: float, window: tuple[float, float],
     if log is not None:
         for line in hunt_intro(kind, animal)[:2]:   # the third line talks about Enter prompts
             log(line)
-    view = HuntView(kind, animal, delay, window, clock, scene=_last_scene)
+    view = HuntView(kind, animal, delay, window, clock, scene=_last_scene, sanity_miss=sanity_miss)
     discard_pending(ui.term)
     with _flush_hook(ui.term, lambda: view.frame_flushed(view.clock())):
         ui.run(view)
@@ -415,8 +425,9 @@ def play(ui, kind: str, animal: str, delay: float, window: tuple[float, float],
     return view
 
 
-def hunt(ui, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str:
-    return play(ui, kind, animal, delay, window).result
+def hunt(ui, kind: str, animal: str, delay: float, window: tuple[float, float],
+         sanity_miss: bool = False) -> str:
+    return play(ui, kind, animal, delay, window, sanity_miss=sanity_miss).result
 
 
 def hunt_result(ui, text: str) -> None:

@@ -49,3 +49,15 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 - Running out of time at the end of the day has its own sequence: the picture cracks, the watch runs back hour by hour in large numbers from 12:00 AM to 6:00 AM, slowly at first and then faster, then the date shows (except the first time, so the story can still reveal it), before the day restarts on the beach. The story stays on screen throughout.
 - Hovering a combat button now shows the actual number, for example "Attack - deal damage [8]". While you are focused, Attack includes the extra damage.
 - During a fight the status box shows your combat stats instead of going dark: your weapon, armor and shield, and Attack, Block, Heal, Focus and Armor, which update when you focus. After the fight the normal status comes back and flashes what changed.
+
+## Step 5: screen
+
+- The watch runs while you are in control: one game minute for every real second you spend in a menu, a story choice, a notice, the hunting or fishing game, or a fight. It stops while story text plays, during fades and rests, and while the window is too small. The status box shows the minutes as they pass.
+- When the clock reaches midnight, or hunger reaches its limit, whatever you are doing ends at once, even a menu or a fight. The screen is cleared of open boxes before the day ends.
+- The status box shows your health as "HP 15/17" against your current maximum. When hunger lowers that maximum, a red [Hungry] or [Starving] tag follows it, and the maximum flashes when it changes.
+- Insanity is now Sanity, shown as a word and a number.
+- During a fight the stats box is split in two. Your side is as before, with a red [Starving] tag when hunger weakens you. The other side shows the enemy: its name and temperament, then HP, Attack, Armor, Heal, its built-up Focus, and Block while it is blocking. It updates during the fight, including when the final boss changes its stance.
+- A missed attack still lunges across, but only a dim "miss" appears by the target: no flash and no damage.
+- At low sanity a well-timed shot while hunting or fishing can still miss. The animal's letter blinks and vanishes and the box says "You...missed?".
+- At low sanity, dark grey and black blotches sometimes spread over the picture, the status box and any open box, then fade again. At Unstable this happens about every four minutes, with one to three small blotches for four seconds. At Fractured it happens about every two minutes, with three to five larger blotches for seven seconds. They never cover more than a fifth (Unstable) or three fifths (Fractured) of the right half, and never appear during fades, deaths or the midnight sequence.
+- Story lines garbled by low sanity are drawn safely: long runs of symbols wrap at the edge of the story pane, and no stray formatting codes show.

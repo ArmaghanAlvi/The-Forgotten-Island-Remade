@@ -5,7 +5,13 @@
   - the inventory panel, drawn over the art (layout.overlay) while open
   - green/red flashes when a stat changes (contract section 4)
   - freeze()/unfreeze() for combat: while frozen the status box shows the "Combat stats"
-    panel (T10; an empty black box if freeze() got no stats source)
+    panel (T10; an empty black box if freeze() got no stats source). Since T12 the box
+    is split in two when freeze() also gets an enemy source: the player on the left,
+    the enemy (name, temperament, HP, Attack, Armor, Heal, Focus, Block) on the right.
+
+Status box (T12): Health shows "HP 15/17" against the current cap (hp_cap), with a red
+[Hungry] or [Starving] tag when cap_reason is set; Sanity replaces Insanity (word and
+number); Watch shows minutes and changes live with the game clock.
 
 Every frame, draw() compares the game's snapshot with the last one it showed and
 flashes the cells that changed. While frozen it stops comparing, so the first frame
@@ -22,16 +28,21 @@ from collections import Counter
 from game.mechanics import fmt
 from ui.layout import Rect
 from ui.loop import Key, Mouse
-from ui.term import BAD, BLOCK, DIM, FOCUS, GOOD, TEXT
+from ui.term import BAD, BLOCK, BOX_BORDER, DIM, FOCUS, GOOD, HOVER_BG, TEXT
 from ui.widgets import Button, draw_box, draw_tooltip
 
 FLASH_SECONDS = 1.2
+LEFT_LABEL_W = 8          # "Health", "Hunger", "Sanity" + 2 (T12; was 10 for "Insanity")
+RIGHT_LABEL_W = 7         # "Attack " ...
+RIGHT_COL_W = 16          # label + the longest value ("11:59 PM") + the border
 INVENTORY_LABEL = "Inventory"
 INVENTORY_HINT = "Esc or Inventory to close"
 
 # Numbers where going up is good, and where going up is bad. Contract section 4.
-UP_IS_GOOD = ("hp", "attack", "armor")
-UP_IS_BAD = ("hunger", "insanity")
+# T12: sanity replaces insanity (up is good); hp_cap up is good. cap_reason and
+# minutes never flash.
+UP_IS_GOOD = ("hp", "hp_cap", "attack", "armor", "sanity")
+UP_IS_BAD = ("hunger",)
 MATERIAL_LABELS = {"sticks": "Sticks", "stone": "Stone", "vines": "Vines",
                    "turtle_shell": "Turtle shell"}
 COMBAT_PANEL_TITLE = "Combat stats"
@@ -39,6 +50,58 @@ COMBAT_PANEL_TITLE = "Combat stats"
 VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}
 COMBAT_STAT_LABELS = (("attack", "Attack", ""), ("block", "Block", ""), ("heal", "Heal", ""),
                       ("focus", "Focus", "+"), ("armor", "Armor", ""))
+SHORT_LABELS = {"Attack": "Atk", "Block": "Blk", "Heal": "Heal", "Focus": "Foc", "Armor": "Arm"}
+ENEMY_STAT_LABELS = (("attack", "Attack", ""), ("armor", "Armor", ""), ("heal", "Heal", ""),
+                     ("focus", "Focus", "+"), ("block", "Block", ""))
+TAG_COLOR = BAD          # the [Hungry] / [Starving] tags (T12)
+MAX_SANITY = 20
+
+
+def sanity_word(n) -> str:
+    """The level word for a sanity number (T11's levels), used only when the
+    snapshot has no sanity_word (before T11 is merged)."""
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "?"
+    if n >= 16:
+        return "Sane"
+    if n >= 11:
+        return "Fraying"
+    if n >= 6:
+        return "Unstable"
+    if n >= 1:
+        return "Fractured"
+    return "Gone"
+
+
+def sanity_of(s: dict) -> tuple[str, object]:
+    """(word, number) for the Sanity row. Before T11 the snapshot only has insanity
+    (0 and up, +4 a death); sanity is then MAX_SANITY - insanity."""
+    if "sanity" in s:
+        n = s["sanity"]
+        return str(s.get("sanity_word") or sanity_word(n)), n
+    n = max(0, MAX_SANITY - (s.get("insanity") or 0))
+    return sanity_word(n), n
+
+
+def health_segments(s: dict, room: int) -> list[tuple[str, str]]:
+    """The Health row's value as (text, cell) pieces that fit in `room` columns:
+    "Healthy  HP 15/17 [Hungry]". cell is the flash cell ("hp", "hp_cap") or "tag"
+    (always red) or "" (plain). The word follows hp; "/17" follows hp_cap. Pieces are
+    dropped (the double space, then the word) when the row is too narrow."""
+    cap = s.get("hp_cap", s.get("max_hp"))
+    word = str(s.get("health_word", ""))
+    hp = "HP " + fmt(s.get("hp", 0))
+    capt = "/" + fmt(cap if cap is not None else 0)
+    reason = s.get("cap_reason")
+    tag = [(" [" + str(reason) + "]", "tag")] if reason else []
+    for sep in ("  ", " ", None):
+        head = [(word + sep, "hp")] if sep is not None and word else []
+        pieces = head + [(hp, "hp"), (capt, "hp_cap")] + tag
+        if sum(len(t) for t, _ in pieces) <= room:
+            return pieces
+    return [(hp, "hp"), (capt, "hp_cap")] + tag
 
 
 # --------------------------------------------------------------------------
@@ -76,8 +139,8 @@ def _gear_direction(old_name, new_name, number_dir) -> str | None:
 def diff_snapshots(old: dict | None, new: dict) -> dict[str, str]:
     """Which status cells change and how. Returns {cell: "good" | "bad"}.
 
-    Cells: "hp", "hunger", "insanity", "attack", "armor" (each word cell follows its
-    number), "weapon", "armor_name", "material:<name>", "item:<name>" (items gained)
+    Cells: "hp", "hp_cap", "hunger", "sanity", "attack", "armor" (each word cell follows
+    its number), "weapon", "armor_name", "material:<name>", "item:<name>" (items gained)
     and "inventory" (the Inventory button).
     """
     if old is None:
@@ -137,32 +200,195 @@ def combat_panel_lines(stats: dict) -> tuple[list[tuple[str, str]], list[tuple[s
     return gear, row
 
 
-def draw_combat_stats(term, rect, stats: dict) -> None:
-    """The status box during a fight: one line per gear entry, then the stats row.
-    Attack, Block, Heal and Focus are drawn in the hover text's colors
-    (VALUE_COLORS, shared with ui.combat_view); Armor in TEXT."""
-    draw_box(term, rect, COMBAT_PANEL_TITLE)
-    if rect.w < 8 or rect.h < 3:
-        return
-    gear, row = combat_panel_lines(stats)
-    x0, right = rect.x + 2, rect.right - 2
-    y, last = rect.y + 1, rect.bottom - 2
-    for label, value in gear:
-        if y > last - 2:              # keep two rows for the gap and the stats row
+class StatRow(list):
+    """A row of flow_stats() items (key, label, value); .sep is the gap between them."""
+
+    def __init__(self, items=(), sep: int = 2) -> None:
+        super().__init__(items)
+        self.sep = sep
+
+
+def flow_stats(items, width: int, max_rows: int) -> list[StatRow]:
+    """Lay (key, label, value) items out in rows `width` columns wide: full labels two
+    spaces apart if that fits in max_rows rows, else the short labels (SHORT_LABELS),
+    else short labels one space apart (which may still take more rows)."""
+    rows: list[StatRow] = []
+    for short, sep in ((False, 2), (True, 2), (True, 1)):
+        rows, cur, used = [], StatRow(sep=sep), 0
+        for key, label, value in items:
+            if short:
+                label = SHORT_LABELS.get(label, label)
+            w = len(label) + 1 + len(value)
+            if cur and used + sep + w > width:
+                rows.append(cur)
+                cur, used = StatRow(sep=sep), 0
+            used += (sep if cur else 0) + w
+            cur.append((key, label, value))
+        if cur:
+            rows.append(cur)
+        if len(rows) <= max(1, max_rows):
             break
-        term.put(x0, y, label[: max(0, right - x0)], DIM)
-        vx = x0 + len(label) + 1
-        term.put(vx, y, value[: max(0, right - vx)], TEXT)
-        y += 1
-    y = min(y + 1, last)
-    x = x0
-    for (key, _, _), (label, value) in zip(COMBAT_STAT_LABELS, row):
+    return rows
+
+
+def draw_flow_row(term, x: int, y: int, right: int, row, colors=None, dim_zero=()) -> None:
+    """One flow_stats row: labels DIM, values bold in `colors` (default VALUE_COLORS)."""
+    colors = VALUE_COLORS if colors is None else colors
+    sep = getattr(row, "sep", 2)
+    for key, label, value in row:
         if x + len(label) + 1 + len(value) > right:
             break
         term.put(x, y, label, DIM)
         x += len(label) + 1
-        term.put(x, y, value, VALUE_COLORS.get(key, TEXT), bold=True)
-        x += len(value) + 2
+        term.put(x, y, value, colors.get(key, TEXT), bold=True)
+        x += len(value) + sep
+
+
+def _box_title_tag(term, rect, title: str | None, tag: str | None) -> None:
+    """A red tag ("[Starving]") right after a box's title in its top border."""
+    if not tag or rect.w < 8:
+        return
+    x = rect.x + 2 + (len(" " + title[: rect.w - 6] + " ") if title else 0)
+    room = rect.right - 2 - x
+    if room >= len(tag):
+        term.put(x, rect.y, tag, TAG_COLOR, bold=True)
+
+
+def draw_combat_stats(term, rect, stats: dict, box: bool = True) -> None:
+    """The player's Combat stats panel (T10): one line per gear entry, then the stats
+    row. Attack, Block, Heal and Focus are drawn in the hover text's colors
+    (VALUE_COLORS, shared with ui.combat_view); Armor in TEXT. T12: in a narrow box
+    (half the status box) a gear effect that doesn't fit goes on the next row when
+    there is room (else only the name shows), and the stats wrap onto more rows with
+    short labels if needed (flow_stats). stats["penalty"] ("Starving") adds a red tag
+    after the title; the penalties are already in the numbers."""
+    if box:
+        draw_box(term, rect, COMBAT_PANEL_TITLE)
+    penalty = stats.get("penalty")
+    tag = f"[{penalty}]" if penalty else None
+    if box:
+        _box_title_tag(term, rect, COMBAT_PANEL_TITLE, tag)
+    if rect.w < 8 or rect.h < 3:
+        return
+    gear, row = combat_panel_lines(stats)
+    x0, right = rect.x + 2, rect.right - 2
+    width = right - x0
+    y, last = rect.y + 1, rect.bottom - 2
+    inner_h = last - y + 1
+    items = [(key, label, value) for (key, _, _), (label, value) in zip(COMBAT_STAT_LABELS, row)]
+    flow = flow_stats(items, width, max(1, inner_h - len(gear) - 1))
+    spare = inner_h - len(gear) - 1 - len(flow)
+    for label, value in gear:
+        if y > last - 1 - len(flow):  # keep rows for the gap and the stats
+            break
+        term.put(x0, y, label[: max(0, width)], DIM)
+        vx = x0 + len(label) + 1
+        room = max(0, right - vx)
+        if len(value) > room and " - " in value:
+            name, effect = value.split(" - ", 1)
+            if spare > 0 and y + 1 <= last - 1 - len(flow):
+                term.put(vx, y, _cut(name, room), TEXT)
+                y += 1
+                spare -= 1
+                term.put(vx, y, _cut(effect, room), TEXT)
+            else:
+                term.put(vx, y, _cut(name, room), TEXT)
+        else:
+            term.put(vx, y, _cut(value, room), TEXT)
+        y += 1
+    y = min(y + 1, last - len(flow) + 1)
+    for r in flow:
+        if y > last:
+            break
+        draw_flow_row(term, x0, y, right, r)
+        y += 1
+
+
+def _cut(text: str, room: int) -> str:
+    if len(text) <= room:
+        return text
+    return text[: max(0, room - 1)] + "…" if room > 0 else ""
+
+
+def enemy_panel_rows(info: dict) -> tuple[list[tuple[str, str]], list]:
+    """The enemy half's text (T12), from ui.combat_view.enemy_panel():
+    head rows [("Temperament", "Aggressive"), ("HP", "12/16")] (Temperament only when
+    known) and the stats items [(key, label, value)]: Attack, Armor, Heal (those that
+    are known), Focus (the stacked total, "+0" when none) and Block (only while it is
+    up)."""
+    head = []
+    if info.get("temperament"):
+        head.append(("Temperament", str(info["temperament"])))
+    head.append(("HP", f"{_num(info.get('hp', 0))}/{_num(info.get('max_hp', 0))}"))
+    items = []
+    for key, label, prefix in ENEMY_STAT_LABELS:
+        value = info.get(key)
+        if key == "focus":
+            value = value or 0
+        if value is None:
+            continue
+        items.append((key, label, prefix + _num(value)))
+    return head, items
+
+
+def draw_enemy_stats(term, rect, info: dict, now: float = 0.0) -> None:
+    """The enemy half of the combat panel (T12): the name in the border, then the
+    temperament (highlighted for FLASH_SECONDS after it changes), HP (red at 20% or
+    less) and the stats in the same colors as the player's. Updates every frame."""
+    name = str(info.get("name") or "")
+    draw_box(term, rect, name[:1].upper() + name[1:] if name else "Enemy")
+    if rect.w < 8 or rect.h < 3:
+        return
+    head, items = enemy_panel_rows(info)
+    x0, right = rect.x + 2, rect.right - 2
+    width = right - x0
+    y, last = rect.y + 1, rect.bottom - 2
+    inner_h = last - y + 1
+    flow = flow_stats(items, width, max(1, inner_h - len(head) - 1))
+    changed_at = info.get("temperament_at")
+    for label, value in head:
+        if y > last:
+            break
+        hot = label == "Temperament" and changed_at is not None and 0 <= now - changed_at < FLASH_SECONDS
+        bg = HOVER_BG if hot else None
+        fg = TEXT
+        if label == "HP":
+            low = float(info.get("hp", 0) or 0) <= 0.2 * float(info.get("max_hp", 0) or 0)
+            fg = BAD if low else TEXT
+        if len(label) + 1 + len(value) <= width:
+            term.put(x0, y, label, DIM)
+            term.put(x0 + len(label) + 1, y, value, fg, bg, bold=True)
+        else:
+            term.put(x0, y, _cut(value, width), fg, bg, bold=True)
+        y += 1
+    if inner_h - len(head) - len(flow) >= 1:
+        y += 1
+    for r in flow:
+        if y > last:
+            break
+        draw_flow_row(term, x0, y, right, r)
+        y += 1
+
+
+def split_rects(rect) -> tuple:
+    """The status box split in two boxes that share their middle border column."""
+    lw = (rect.w + 1) // 2
+    left = Rect(rect.x, rect.y, lw, rect.h)
+    right = Rect(rect.x + lw - 1, rect.y, rect.w - lw + 1, rect.h)
+    return left, right
+
+
+def draw_combat_panels(term, rect, stats: dict, enemy: dict | None, now: float = 0.0) -> None:
+    """The status box during a fight (T12): the player's Combat stats on the left half,
+    the enemy's on the right. Without enemy info, the player's panel takes the whole box."""
+    if not enemy:
+        draw_combat_stats(term, rect, stats)
+        return
+    left, right = split_rects(rect)
+    draw_combat_stats(term, left, stats)
+    draw_enemy_stats(term, right, enemy, now)
+    term.put(right.x, right.y, "┬", BOX_BORDER)
+    term.put(right.x, right.bottom - 1, "┴", BOX_BORDER)
 
 
 # --------------------------------------------------------------------------
@@ -185,6 +411,7 @@ class ScenePane:
         self.flashes: dict[str, tuple[str, float]] = {}   # cell -> (kind, until)
         self.frozen = False
         self.combat_stats = None                  # () -> stats dict while frozen (T10)
+        self.enemy_stats = None                   # (now) -> enemy dict or None while frozen (T12)
         self.inventory_open = False
         self.inv_hover = False
         self.inv_pressed = False
@@ -230,11 +457,14 @@ class ScenePane:
         kind = self.flash(cell, now)
         return GOOD if kind == "good" else BAD if kind == "bad" else normal
 
-    def freeze(self, stats=None) -> None:
+    def freeze(self, stats=None, enemy=None) -> None:
         """Combat: stop diffing; the status box shows the Combat stats panel, read
-        from stats() on every frame (an empty box when stats is None)."""
+        from stats() on every frame (an empty box when stats is None). T12: enemy()
+        (read every frame too) gives the enemy's half of the panel; while it returns
+        None the player's panel takes the whole box. Called as enemy(now)."""
         self.frozen = True
         self.combat_stats = stats
+        self.enemy_stats = enemy
         self.flashes.clear()
         self.inventory_open = False
         self.inv_pressed = False
@@ -244,6 +474,7 @@ class ScenePane:
         # update() flashes everything the fight changed.
         self.frozen = False
         self.combat_stats = None
+        self.enemy_stats = None
 
     # ---- inventory ----------------------------------------------------------
 
@@ -347,7 +578,8 @@ class ScenePane:
             return
         if self.frozen:
             if self.combat_stats is not None:
-                draw_combat_stats(term, st, self.combat_stats())
+                enemy = self.enemy_stats(now) if self.enemy_stats is not None else None
+                draw_combat_panels(term, st, self.combat_stats(), enemy, now)
             else:
                 draw_box(term, st)
             return
@@ -355,14 +587,18 @@ class ScenePane:
         s = self.last
         if s is None:
             return
+        # T12: the right column holds short values ("11:59 PM"), so it sits near the
+        # right edge and the left column gets the room for "Moderate  HP 12.5/14 [Starving]"
         left = st.x + 2
-        right = st.x + max(36, st.w - 22)
-        lw = right - left - 2           # room for a left-column label + value
+        right = st.x + max(36, st.w - RIGHT_COL_W - 1)
+        value_x = left + LEFT_LABEL_W
+        room = max(0, right - 2 - value_x)     # two spaces before the right column
         rw = st.right - 1 - right - 1
-        lines_left = [
-            ("Health", f"{s['health_word']} (HP {fmt(s['hp'])}/{fmt(s['max_hp'])})", "hp"),
-            ("Hunger", f"{s['hunger_word']} ({fmt(s['hunger'])})", "hunger"),
-            ("Insanity", f"{s['insanity_word']} ({fmt(s['insanity'])})", "insanity"),
+        sanity_w, sanity_n = sanity_of(s)
+        rows_left = [
+            ("Health", health_segments(s, room)),
+            ("Hunger", [(f"{s.get('hunger_word', '')} ({fmt(s.get('hunger', 0))})", "hunger")]),
+            ("Sanity", [(f"{sanity_w} ({fmt(sanity_n)})", "sanity")]),
         ]
         lines_right = [
             ("Attack", fmt(s["attack"]), "attack"),
@@ -370,20 +606,31 @@ class ScenePane:
             ("Watch", str(s["watch"]), None),
             ("Day", str(s["day"]), None),
         ]
-        for i, (label, value, cell) in enumerate(lines_left):
+        for i, (label, pieces) in enumerate(rows_left):
             y = st.y + 1 + i
             if y >= st.bottom - 1:
                 break
             term.put(left, y, label, DIM)
-            fg = self.flash_color(cell, now)
-            term.put(left + 10, y, value[: max(0, lw - 10)], fg, bold=fg is not TEXT)
+            x = value_x
+            for text, cell in pieces:
+                text = text[: max(0, value_x + room - x)]
+                if not text:
+                    break
+                if cell == "tag":
+                    term.put(x, y, text, TAG_COLOR, bold=True)
+                else:
+                    fg = self.flash_color(cell, now)
+                    if cell == "hp_cap" and fg is TEXT:
+                        fg = self.flash_color("hp", now)    # the cap moves with HP's flash too
+                    term.put(x, y, text, fg, bold=fg is not TEXT)
+                x += len(text)
         for i, (label, value, cell) in enumerate(lines_right):
             y = st.y + 1 + i
             if y >= st.bottom - 1:
                 break
             term.put(right, y, label, DIM)
             fg = self.flash_color(cell, now) if cell else TEXT
-            term.put(right + 8, y, value[: max(0, rw - 8)], fg, bold=fg is not TEXT)
+            term.put(right + RIGHT_LABEL_W, y, value[: max(0, rw - RIGHT_LABEL_W)], fg, bold=fg is not TEXT)
 
         btn = self.inventory_button()
         if btn is not None:

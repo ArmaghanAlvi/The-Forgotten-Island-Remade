@@ -23,6 +23,13 @@ Every attack (T10c): the attacker's symbol slides quickly toward the other side,
 to where the opponent's HP bar starts; the hit (red flash, "-X" or "blocked")
 lands when it gets there, then it slides back. Both the player and the enemy do it.
 
+Step 5 (T12): the status box is split: the player's Combat stats on the left, the
+enemy's name, temperament, HP, Attack, Armor, Heal, Focus (its stacked total) and
+Block (only while up) on the right, updating live. Some attacks miss ("miss" event:
+the attacker still slides over, a dim "miss" shows by the target, nothing else
+changes). The enemy's focus stacks. In the boss fight its temperament changes once
+("temperament" event), highlighted in the panel for a moment.
+
 By default the player's choices are scripted too: the demo moves the mouse
 over the button (so its help text shows) and clicks it. Pass --play to choose
 yourself (mouse, arrows, 1-5, Enter). Ctrl-C quits and leaves the terminal clean.
@@ -39,7 +46,7 @@ from game.state import GameState  # noqa: E402
 from ui import combat_view  # noqa: E402
 from ui.layout import Layout  # noqa: E402
 from ui.loop import Mouse, View, fade, run_view, wait  # noqa: E402
-from ui.scene_pane import draw_combat_stats  # noqa: E402
+from ui.scene_pane import draw_combat_panels  # noqa: E402
 from ui.term import DIM, TEXT, Terminal  # noqa: E402
 from ui.widgets import draw_box, draw_too_small, wrap_text  # noqa: E402
 
@@ -112,7 +119,8 @@ class StandInUI:
                     term.put(ox + i, oy + j, ch, TEXT if key == " " else sc.palette[key])
         st = lay.status
         if self.frozen:
-            draw_combat_stats(term, st, combat_view.panel_stats(self.state))
+            draw_combat_panels(term, st, combat_view.panel_stats(self.state),
+                               combat_view.enemy_panel(now=now), now)
         else:
             draw_box(term, st, "Status")
             term.put(st.x + 2, st.y + 2, "(stand-in status box: the Combat stats panel during a fight)", DIM)
@@ -170,15 +178,18 @@ class ScriptedClicks(View):
 # ---------------------------------------------------------------------------------------
 #                                 Scripted fight rules
 # ---------------------------------------------------------------------------------------
-def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2):
-    """A simplified fight that sends the same events as game.mechanics.fight."""
+def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2,
+          info=None, misses=(), enemy_misses=(), phase=None):
+    """A simplified fight that sends the same events as game.mechanics.fight.
+    misses / enemy_misses: turn numbers on which that side's attack misses (T12).
+    phase: (turn, temperament) for a temperament change (T12)."""
     fmt = combat_view.fmt_num
     e_max = e_hp
     hp = player_hp
     block = focus = e_block = e_focus = 0
     turn = 0
     ui.frozen = True
-    combat_view.begin(ui, name, e_hp, e_max, hp, PLAYER_MAX)
+    combat_view.begin(ui, name, e_hp, e_max, hp, PLAYER_MAX, info)
     ui.log(f"You encountered a(n) {name}!")
     try:
         while True:
@@ -189,7 +200,13 @@ def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2)
             choice = combat_view.choose(ui, can_run)
             while choice == "run" and not can_run:     # can't happen: Run is disabled
                 choice = combat_view.choose(ui, can_run)
-            if choice == "attack":
+            if choice == "attack" and turn in misses:
+                ui.log("You...missed?")
+                combat_view.event(ui, "enemy", "miss")
+                if focus:
+                    focus = 0
+                    combat_view.event(ui, "player", "focus_off")
+            elif choice == "attack":
                 dmg = p_atk + focus
                 if e_block >= dmg:
                     ui.log(f"The {name} blocked your attack")
@@ -230,8 +247,18 @@ def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2)
                 e_block = 0
                 combat_view.event(ui, "enemy", "block_off")
             act = enemy_script[turn % len(enemy_script)]
+            if phase is not None and turn == phase[0]:
+                ui.log(f"The {name} changes. It seems {phase[1].lower()} now.")
+                combat_view.event(ui, "enemy", "temperament", info=phase[1])
+            missed = turn in enemy_misses
             turn += 1
-            if act == "attack":
+            if act == "attack" and missed:
+                ui.log(f"The {name} attacked you, and missed.")
+                combat_view.event(ui, "player", "miss")
+                if e_focus:
+                    e_focus = 0
+                    combat_view.event(ui, "enemy", "focus_off")
+            elif act == "attack":
                 atk = e_atk + e_focus
                 if block >= atk:
                     ui.log(f"You blocked the {name}'s attack.")
@@ -258,7 +285,7 @@ def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2)
                 ui.log(f"The {name} prepared to defend.")
                 combat_view.event(ui, "enemy", "block_on", e_block)
             elif act == "focus":
-                e_focus = 1
+                e_focus += 1                    # it stacks; the event carries the total (T12)
                 ui.log(f"The {name} focused its senses and gained +1 attack for one turn.")
                 combat_view.event(ui, "enemy", "focus_on", e_focus)
     finally:
@@ -284,13 +311,19 @@ def main():
         ui.choices = ["focus", "attack", "block", "heal", "attack", "attack", "attack",
                       "attack", "attack", "attack", "attack", "attack"]
         results.append(("wolf", fight(ui, "wolf", 9, 2, 14,
-                                      ["block", "attack", "attack", "focus", "attack", "heal", "attack"])))
+                                      ["block", "attack", "attack", "focus", "focus", "attack", "heal",
+                                       "attack"],
+                                      info={"temperament": "Aggressive", "attack": 2, "armor": 0,
+                                            "heal": 2},
+                                      misses={4}, enemy_misses={2})))
         ui.wait(0.8)
 
         ui.log("")
         ui.log("Fight 2: a fox. You run away.")
         ui.choices = ["run"]
-        results.append(("fox", fight(ui, "fox", 5, 1, 20, ["attack"])))
+        results.append(("fox", fight(ui, "fox", 5, 1, 20, ["attack"],
+                                     info={"temperament": "Erratic", "attack": 1, "armor": 0,
+                                           "heal": 0})))
         ui.wait(0.8)
 
         ui.log("")
@@ -298,8 +331,10 @@ def main():
         ui.state.armor_name, ui.state.armor = "Magic Tunic", 5
         ui.state.inventory = ui.state.inventory + ("Shield",)
         ui.log("Fight 3: the Guardian Beast. Run is disabled (hover it to see why).")
-        ui.choices = ["run", "attack", "focus", "attack", "attack"]
-        result = fight(ui, "Guardian Beast", 100, 8, 20, ["attack"], can_run=False, p_atk=6)
+        ui.choices = ["run", "attack", "focus", "attack", "attack", "attack", "attack", "attack"]
+        result = fight(ui, "Guardian Beast", 100, 8, 20, ["focus", "attack", "attack"], can_run=False,
+                       p_atk=6, info={"temperament": "Strong Willed", "attack": 8, "armor": 1,
+                                      "heal": 5}, phase=(1, "Defensive"))
         results.append(("Guardian Beast", result))
         if result == "lose":
             death(ui)

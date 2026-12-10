@@ -26,10 +26,22 @@ ui.run(view) and ui.term are used here, and ui.scene_pane.scene if present.
 Between calls the combat box is the open overlay (ui.menus.set_open), so the
 UI keeps drawing it when it redraws in between (e.g. ui.log).
 
-    begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max)
+    begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None)
     choose(ui, can_run) -> "attack" | "block" | "heal" | "focus" | "run"
-    event(ui, who, kind, amount, hp)       returns after its animation
+    event(ui, who, kind, amount, hp, info=None)   returns after its animation
     end(ui, result, message)               win/fled: message, then fade out; lose: returns at once
+    enemy_panel() -> dict | None           the enemy half of the status box's panel (T12)
+    reset()                                forget the fight (TimeUp ended it)
+
+T12 (Step 5):
+  - "miss" (who = the target): the attacker slides over as for a hit, and a dim "miss"
+    appears by the target instead of a number. No flash, no HP change.
+  - "temperament" (who = "enemy", info = the new temperament): the enemy panel shows it,
+    highlighted for a moment. No animation in the box.
+  - enemy_info = {"temperament", "attack", "armor", "heal"} (T11). Without it the numbers
+    come from game.mechanics.ENEMIES[enemy] when that has the enemy.
+  - the enemy's focus_on amount is its stacked total; focus_off clears it. block_on's
+    amount is its block; Block shows in the panel only while it is up.
 
 All combat state lives in the module-level `_state`, reset by begin(). Every
 animation is stored with its start time, so whichever view is running (choose,
@@ -78,6 +90,9 @@ RUN_DISABLED = "You can't run from this fight"
 HINT = "1-5, arrows + Enter, or click"
 GROUND_CHAR = "▔"
 MAX_TIP_LINES = 3
+
+MISS_TEXT = "miss"
+TEMPERAMENT_SECONDS = 0.3    # a temperament change: just the panel highlight
 
 ACTIONS = ["attack", "block", "heal", "focus", "run"]
 LABELS = {a: a.capitalize() for a in ACTIONS}
@@ -373,6 +388,7 @@ class Side:
     floats: list = field(default_factory=list)
     bar: Tween | None = None
     focus_amount: float = 0                     # from the last focus_on event
+    block_amount: float = 0                     # from the last block_on event (T12)
 
     # ---- what to draw -----------------------------------------------------------------
     def state_color(self):
@@ -426,10 +442,15 @@ class Side:
             if hp is not None:
                 self.set_hp(hp, now)
             return EVENT_SECONDS
+        if kind == "miss":                    # T12: no flash, no HP change
+            self.floats.append(Float(MISS_TEXT, DIM, now))
+            return EVENT_SECONDS
         if kind in ("block_on", "focus_on"):
             mode = kind[:-3]
             if mode == "focus":
                 self.focus_amount = amount or 0
+            else:
+                self.block_amount = amount or 0
             if mode in self.modes:
                 self.modes.remove(mode)
             self.modes.append(mode)
@@ -438,14 +459,34 @@ class Side:
             mode = kind[:-4]
             if mode in self.modes:
                 self.modes.remove(mode)
+            if mode == "block":
+                self.block_amount = 0
             return STATE_SECONDS
         return 0.0
 
 
+def enemy_numbers(name: str, info: dict | None) -> dict:
+    """{"temperament", "attack", "armor", "heal"} for the enemy panel: enemy_info (T11)
+    as given, else what game.mechanics.ENEMIES has for this enemy (no temperament)."""
+    if info:
+        return {k: info.get(k) for k in ("temperament", "attack", "armor", "heal")}
+    try:
+        from game.mechanics import ENEMIES
+        e = ENEMIES.get(name)
+    except ImportError:
+        e = None
+    if e is None:
+        return {"temperament": None, "attack": None, "armor": None, "heal": None}
+    return {"temperament": None, "attack": getattr(e, "atk", None),
+            "armor": getattr(e, "armor", None), "heal": getattr(e, "heal", None)}
+
+
 class CombatState:
     def __init__(self, enemy: str = "", enemy_hp: float = 0, enemy_max: float = 0,
-                 player_hp: float = 0, player_max: float = 0) -> None:
+                 player_hp: float = 0, player_max: float = 0, enemy_info: dict | None = None) -> None:
         self.enemy = enemy or ""
+        self.info = enemy_numbers(self.enemy, enemy_info)   # T12: the enemy panel
+        self.temperament_at: float | None = None            # when it last changed
         self.player = Side("@", float(player_hp), float(player_max))
         self.foe = Side(enemy_symbol(enemy), float(enemy_hp), float(enemy_max))
         self.group: ButtonGroup | None = None
@@ -479,6 +520,34 @@ class CombatState:
 
 
 _state = CombatState()
+
+
+def enemy_panel(st: "CombatState | None" = None, now: float | None = None) -> dict | None:
+    """What the enemy half of the status box shows (T12), or None before the first fight
+    (after a fight it keeps showing that fight's last numbers, e.g. while end() fades):
+    name, temperament (+ temperament_at), hp (the value the numbers show, so it changes
+    when the hit lands), max_hp, attack, armor, heal, focus (stacked total, 0 when not
+    focused), block (None unless it is up)."""
+    st = st or _state
+    if not st.enemy:
+        return None
+    foe = st.foe
+    hp = foe.hp_at(now) if now is not None else foe.hp
+    return {
+        "name": st.enemy, "temperament": st.info.get("temperament"),
+        "temperament_at": st.temperament_at,
+        "hp": hp, "max_hp": foe.max_hp,
+        "attack": st.info.get("attack"), "armor": st.info.get("armor"),
+        "heal": st.info.get("heal"),
+        "focus": foe.focus_amount if "focus" in foe.modes else 0,
+        "block": foe.block_amount if "block" in foe.modes else None,
+    }
+
+
+def reset() -> None:
+    """Forget the running fight (TerminalUI calls this when TimeUp ends it)."""
+    _state.active = False
+    _state.slide = None
 
 
 # ---------------------------------------------------------------------------------------
@@ -698,11 +767,11 @@ class EndView(View):
 # ---------------------------------------------------------------------------------------
 #                                 Public API (T4 calls these)
 # ---------------------------------------------------------------------------------------
-def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max) -> None:
+def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None) -> None:
     from ui import menus
 
     global _state
-    _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max)
+    _state = CombatState(enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info)
     _state.active = True
     _state.scene = getattr(getattr(ui, "scene_pane", None), "scene", None)
     state = getattr(ui, "state", None)
@@ -728,12 +797,20 @@ def choose(ui, can_run) -> str:
     return ui.run(ChooseView(st))
 
 
-def event(ui, who, kind, amount=0, hp=None) -> None:
-    """damage / blocked (T10c): the attacker (the other side) slides over first; the
-    flash, the "-X" or "blocked" and the HP change land when it gets there."""
+def event(ui, who, kind, amount=0, hp=None, info=None) -> None:
+    """damage / blocked / miss (T10c, T12): the attacker (the other side) slides over
+    first; the flash, the "-X", "blocked" or "miss" and the HP change land when it
+    gets there. temperament (T12): the enemy panel shows `info`."""
     st = _state
     side = st.side(who)
-    if kind in ("damage", "blocked"):
+    if kind == "temperament":
+        def start(now):
+            st.info["temperament"] = info
+            st.temperament_at = now
+            return TEMPERAMENT_SECONDS
+        ui.run(TimedView(st, start))
+        return
+    if kind in ("damage", "blocked", "miss"):
         attacker = "enemy" if who == "player" else "player"
 
         def start(now):

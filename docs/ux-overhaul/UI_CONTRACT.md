@@ -137,6 +137,8 @@ While combat is running, the status box is frozen: it stops diffing and, since T
 - `art`: `right` minus `status`.
 - `overlay`: centered in `art`. Width is round(0.64 × art.w) but at least 46; height is round(0.62 × art.h) but at least 16. That covers about 40% of the art area, so the art still shows around it.
 - `with_ending_mode(on)`: returns a layout where `story` takes the full width and `right`, `art`, `status` and `overlay` are None. TerminalUI then centers everything in the story pane (T10, section 7).
+- Status box columns (T12): labels at `status.x + 2`, values 8 columns further. The right column (Attack, Armor, Watch, Day) starts at `status.x + max(36, status.w - 17)`, so the left column has room for the longest Health row (`Moderate HP 12.5/14 [Starving]`) with two spaces to spare at 120 columns.
+- Combat panel split (T12): during a fight the status box is two boxes that share their middle border column (`ui.scene_pane.split_rects`): the left is `(status.w + 1) // 2` wide. At 120×34 each half has 26 text columns and 7 rows.
 
 ## 6. Engine API (ui/term.py, ui/loop.py, ui/widgets.py)
 
@@ -203,7 +205,9 @@ StoryPane.add_gap(); StoryPane.set_centered(on)
 StoryPane.wrapped() / visible_rows() -> list[Row]     # Row(text, fg, bold, flags, x): x = offset in the pane
 
 # ui/scene_pane.py (T10 extras)
-ScenePane.freeze(stats=None)       # stats: () -> dict, read every frame; drawn as the Combat stats panel
+ScenePane.freeze(stats=None, enemy=None)   # stats: () -> dict, read every frame; drawn as the Combat stats panel
+                                   # T12: enemy: (now) -> dict | None, read every frame; when it gives a dict
+                                   # the box is split (player | enemy), see section 7
 VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}   # T10b: panel + hover numbers
 def combat_panel_lines(stats) -> (gear rows, stats row); def draw_combat_stats(term, rect, stats)
 
@@ -223,9 +227,45 @@ def hour_steps(end_time, start_time, first=0.7, factor=0.8, floor=0.08) -> (time
     # ("12:00 AM", "6:00 AM") -> 19 times; durations[i] = how long times[i + 1] stays (0.7, × 0.8 each, floor 0.08)
 TerminalUI.day_reset(end_time, start_time, date_text)   # section 7
 TerminalUI.run(view, discard_input=False, fps=30)        # T10b: fps (the blotch phase runs at 15)
+    # T12: a view that covers the overlay (not keeps_overlay) and doesn't fade (not uses_dim)
+    # runs the live clock (section 7); TimeUp from it is raised out of run() after cleanup
 BLOTCH_SECONDS = 4.0; BLOTCH_FPS = 15; BLOTCH_CAP = 2400; BLOTCH_SEEDS = 28; BLOTCH_BLACK_BY = 3.4 (T10c)
 BLOTCH_STEPS = ((0.0, (58,58,58)), (0.15, (32,32,32)), (0.35, black))   # cell age -> color
 def blotch_times(w, h, seed=0) -> list[float]   # when each cell starts to darken; own Random
+
+# ui/tui.py (T12 extras)
+def time_up_class()                       # game.state.TimeUp (T11), or a stand-in with .reason until it exists
+TerminalUI.hunt(kind, animal, delay, window, sanity_miss=False)        # may return "missed"
+TerminalUI.combat_begin(enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None)
+TerminalUI.combat_event(who, kind, amount=0, hp=None, info=None)       # + "miss", "temperament"
+TerminalUI.blotches: SanityBlotches       # the ambient layer, drawn last in every frame (_layer_top)
+@dataclass class BlotchLevel: every, jitter, count, window, cap
+SANITY_BLOTCHES = {"Unstable": BlotchLevel(240, 30, (1, 3), 4.0, 0.20),
+                   "Fractured": BlotchLevel(120, 20, (3, 5), 7.0, 0.60)}
+SANITY_STEPS = ((0.0, (58,58,58)), (0.7, (32,32,32)), (1.5, black))   # rows inside a blotch's edge -> color
+SANITY_CELL_BUDGET = 260                  # cells changed per frame; SANITY_RESUME = 1.5 s
+def sanity_level_of(state) -> str         # state.sanity_level() (T11), or from the snapshot's sanity
+def plan_burst(level, w, h, rng, levels=None) -> list[Blotch]   # sizes, places, staggered times; capped
+def burst_cover(blotches, t) -> {(y, x): step}; def peak_cover(blotches) -> int
+class SanityBlotches(ui, levels=None, seed=SANITY_SEED)   # .step(now, level, rect, allowed); own Random
+
+# ui/scene_pane.py (T12 extras)
+def sanity_of(snap) -> (word, number)     # sanity / sanity_word, or 20 - insanity before T11
+def health_segments(snap, room) -> [(text, cell)]   # "Healthy  HP 15/17" + " [Hungry]" (cell "tag")
+def flow_stats(items, width, max_rows) -> [StatRow]   # (key, label, value) rows; short labels if needed
+SHORT_LABELS = {"Attack": "Atk", "Block": "Blk", "Heal": "Heal", "Focus": "Foc", "Armor": "Arm"}
+def draw_combat_panels(term, rect, stats, enemy, now); def draw_enemy_stats(term, rect, info, now)
+def enemy_panel_rows(info) -> (head rows, stat items); def split_rects(rect) -> (left, right)
+
+# ui/combat_view.py (T12 extras)
+begin(ui, ..., enemy_info=None); event(ui, who, kind, amount=0, hp=None, info=None)
+def enemy_numbers(name, info) -> dict     # enemy_info, or game.mechanics.ENEMIES[name] (no temperament)
+def enemy_panel(st=None, now=None) -> dict | None   # name, temperament, temperament_at, hp, max_hp,
+                                          # attack, armor, heal, focus (stacked, 0 if none), block (None if down)
+def reset()                               # forget the fight (TimeUp)
+
+# ui/hunt_view.py (T12 extras)
+hunt(ui, kind, animal, delay, window, sanity_miss=False); HuntView(..., sanity_miss=False); MISSED_TEXT
 
 # ui/menus.py (T8 extras): the "open overlay" is the box that stays on screen between calls: the
 # last menu or notice, the hunt box after hunt() / hunt_result(), or the combat box during a fight.
@@ -260,6 +300,13 @@ def draw_open_menu(ui, term, now) -> None   # draws the open overlay; TerminalUI
 - HP bars above each symbol show the numbers. The bar is GOOD when HP > 20% of max, BAD at 20% or less. It animates to the new value.
 - Numbers display without a trailing ".0" (show 2, not 2.0; 0.5 stays 0.5).
 - Hunt: the animal letter is the first letter in uppercase. Hit = letter turns BAD, then fades. Miss = letter blinks 3 times, then vanishes.
+- Live clock (T12): while an overlay view runs (menus, story choices, notices, the hunt and its result, combat choices and animations) TerminalUI calls `state.advance_minutes(1)` once per whole real second of `ui.clock()` (the too-small pause doesn't count), carrying the remainder to the next such view; time between views doesn't count. Never during story lines, dots, wait_continue, fades (any `uses_dim` view: close_menu, the combat end fade), rest (the whole call), death, day_reset or the too-small pause, and never with `FI_TEST_FAST`. When it returns a reason, the view ends and TerminalUI drops the open box, every dim, the fight (`combat_view.reset()`), the frozen status box, the inventory panel and any Continue button, draws one clean frame and raises `TimeUp(reason)` out of the UI call. Without `advance_minutes` (before T11) nothing happens.
+- Status box (T12): `Health  Healthy  HP 15/17 [Hungry]`: the word and the HP number follow hp's flash, `/17` follows hp_cap's (and hp's), and the `[Hungry]` / `[Starving]` tag (cap_reason) is BAD and bold. When the row is too narrow the double space, then the word, are dropped. `Sanity  Unstable (8)` replaces Insanity. Watch shows the snapshot's watch on every frame, so it moves with the live clock. Flashes: sanity and hp_cap up GOOD, down BAD; cap_reason and minutes never flash.
+- Combat panel (T12): the status box is split (section 5). Left: the player's Combat stats exactly as T10 (same rows, labels, colors); a gear effect that doesn't fit goes on the next row if there is room, else only the name shows; the stats wrap onto two rows, with short labels (SHORT_LABELS) only if that still doesn't fit. When combat_stats gives `"penalty"` a bold BAD `[Starving]` follows the title in the top border. Right: a box titled with the enemy's name: `Temperament Aggressive` (only the word if the row is narrow; highlighted with HOVER_BG for 1.2 s after a change), `HP 12/16` (bold; BAD at 20% or less), then Attack, Armor, Heal, Focus (the stacked total, `+0` when none) and Block (only while up), in the same colors (Attack BAD, Block BLOCK, Heal GOOD, Focus FOCUS, Armor TEXT). It updates every frame from the combat events; HP changes when the hit lands. Without enemy_info the numbers come from `game.mechanics.ENEMIES` and there is no temperament row.
+- Combat miss (T12): `combat_event(target, "miss")` slides the attacker over as for a hit; at the far point a DIM "miss" floats by the target (like "blocked"). No flash, no HP change.
+- Hunting miss (T12): with `sanity_miss=True`, a press that would be a hit blinks the letter away as on a late shot (3 blinks), shows "You...missed?" (TEXT) where "Too early!" goes, and returns "missed". Early and late stay early and late. `FI_TEST_FAST` returns "missed" for `FI_TEST_HUNT=hit`.
+- Sanity blotches (T12): an ambient layer over the whole right half (art, status box, menus, the combat and hunt boxes, the inventory panel), drawn last in every frame, in real time on `ui.clock()`. Every frame it reads `state.sanity_level()`. Unstable: a burst about every 240 s (±30 s), 1–3 blotches, a 4 s window, at most 20% of the right half covered. Fractured: about every 120 s (±20 s), 3–5 blotches, 7 s, at most 60%. Getting worse brings the next burst closer. Each blotch grows from nothing and shrinks back with a lumpy, slightly ragged edge: 58 grey at the rim, then 32 grey, black inside (the day_reset look; blank cells). Timing is staggered: one starts at once and the others 8–30% into the window; one lasts the whole window and the others end at 70–92%. Sizes aim for 50–90% of the cap and are shrunk until all blotches at full size together stay under it. At most 260 cells change per frame (in testing a burst's frames stayed under about 1 KB at 120×34 and 2.7 KB at 240×70; the test limit is 15 KB). None while fading, during death, day_reset, ending mode, the too-small pause or while the right half is black; a running burst is dropped then, and the next waits at least 1.5 s. None at Sane or Fraying (a burst ends at once if sanity recovers). The blotches use their own Random, never the game's.
+- Glitch lines (T12): story lines arrive already corrupted from the game. The story pane draws them like any line: runs without spaces break at the pane's width, characters are kept as they are (backslashes too), control characters are dropped, and what is left of an escape code a glitch broke (`[3m` once its ESC is replaced, `%3m` / `3m` after a lone ESC) is removed, so no escape code shows.
 - Ground line in the hunt and combat boxes (T8): colored by the current scene, from that scene's palette. Brown in forest, village, tribe_camp; grey in mysterious_forest, cave; sand in beach, unknown_beach; dark red on the volcano; always a blue "~" when fishing or in the ocean. The mapping lives in one place: `art.scenes.GROUND_KEYS` / `ground_style()` (section 8).
 
 ## 8. Scenes (art/scenes.py)
