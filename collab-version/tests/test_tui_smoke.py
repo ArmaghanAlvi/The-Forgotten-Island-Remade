@@ -382,7 +382,7 @@ class TestSmoke(unittest.TestCase):
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_new_beginnings_ending(self):
-        game = self.play(10, "new_beginnings")     # T11: a seed whose route beats the new boss
+        game = self.play(7, "new_beginnings")      # T11b: a seed whose route beats the boss
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_die_once(self):

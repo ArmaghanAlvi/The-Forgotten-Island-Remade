@@ -117,9 +117,11 @@ class GameUI(ABC):
         """who: "player" | "enemy" (for damage/heal/blocked/miss: the one hit, healed or
         missed; for block/focus: the one blocking or focusing).
         kind: "damage" | "heal" | "blocked" | "block_on" | "block_off" | "focus_on" |
-        "focus_off" | "miss" | "temperament" (T11). hp: new HP after the event.
+        "focus_off" | "miss" | "temperament" (T11) | "streak" (T11b). hp: new HP after the event.
         For who="enemy", focus_on's amount is the enemy's total stacked focus.
         "temperament": who="enemy", info= the new temperament (the boss's phases).
+        "streak" (T11b): who="enemy", info= "attack" | "block" | "heal", amount= the value the
+        enemy's next action of that type would have (focus not included), sent when it changes.
         Returns after the animation (~0.5 s)."""
 
     @abstractmethod

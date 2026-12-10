@@ -399,7 +399,22 @@ OTHER_WEIGHT = 0.2
 # The Guardian Beast's temperament follows its HP (share of max): at least 70% Strong
 # Willed, 40-69% Defensive, 20-39% Aggressive, below 20% Serene.
 BOSS_PHASES = ((0.70, "Strong Willed"), (0.40, "Defensive"), (0.20, "Aggressive"), (0.0, "Serene"))
-BOSS_FOCUS_CAP = 16           # its stacked focus never passes +16: its hardest hit is 24 raw
+# ---- streaks and focus stacking (T11b) ----------------------------------------------
+# A run is the same enemy action several turns in a row. Its first action is normal; each
+# further repeat is one buff. Aggressive buffs attack, Defensive block, Serene heal: +50% of
+# the base value per buff, at most 3 buffs, then the run goes back to normal. Strong Willed
+# and Erratic get no buffs.
+STREAK_ACTIONS = {"Aggressive": "attack", "Defensive": "block", "Serene": "heal"}
+STREAK_STEP = 0.5             # +50% of the base value per buff
+STREAK_MAX_BUFFS = 3          # after the 3rd buffed action, back to normal
+NO_FOCUS_STACKING = ("Aggressive", "Defensive", "Serene")   # a new focus replaces the old
+# The Guardian Beast (its own rules, whatever its phase): +1 attack, block or heal per
+# repeat, uncapped; focus at most 3 stacks (+15); and no single hit (base + focus + streak)
+# is ever stronger than 24 raw, so a full-HP player with 5 armor who blocks without a
+# Shield (2) always keeps at least 3 HP.
+BOSS_STREAK_STEP = 1
+BOSS_FOCUS_STACKS = 3
+BOSS_MAX_HIT = 24
 
 
 def temperament_weights(temperament: str) -> dict[str, float]:
@@ -411,7 +426,65 @@ def temperament_weights(temperament: str) -> dict[str, float]:
 
 
 def focus_cap(name: str) -> float | None:
-    return BOSS_FOCUS_CAP if name == BOSS else None
+    """The most stacked focus an enemy can have: 3 stacks (+15) for the boss, else no cap."""
+    return BOSS_FOCUS_STACKS * ENEMIES[name].focus if name == BOSS else None
+
+
+class Streak:
+    """An enemy's run: its last action and how many times in a row it has used it."""
+
+    def __init__(self) -> None:
+        self.action: str | None = None
+        self.run = 0
+
+    def record(self, action: str) -> None:
+        if action == self.action:
+            self.run += 1
+        else:
+            self.action, self.run = action, 1
+
+    def next_run(self, action: str) -> int:
+        """The place in the run that this action would have if the enemy used it next."""
+        return self.run + 1 if action == self.action else 1
+
+
+def streak_buffs(name: str, temperament: str, action: str, run: int) -> int:
+    """How many buffs the `run`-th action of a run has (1 = the first, normal one)."""
+    if run <= 1:
+        return 0
+    if name == BOSS:
+        return run - 1 if action in ("attack", "block", "heal") else 0
+    if STREAK_ACTIONS.get(temperament) != action:
+        return 0
+    return (run - 1) % (STREAK_MAX_BUFFS + 1)
+
+
+def enemy_action_value(name: str, temperament: str, action: str, run: int = 1) -> float:
+    """The attack (without focus), block or heal of the `run`-th action of a run."""
+    enemy = ENEMIES[name]
+    base = {"attack": enemy.atk, "block": ENEMY_BLOCK, "heal": enemy.heal}[action]
+    buffs = streak_buffs(name, temperament, action, run)
+    if name == BOSS:
+        value = base + BOSS_STREAK_STEP * buffs
+        return min(value, BOSS_MAX_HIT) if action == "attack" else value
+    return base * (1 + STREAK_STEP * buffs)
+
+
+def enemy_hit(name: str, attack: float, e_focus: float) -> float:
+    """An enemy hit's raw strength: attack + focus (the boss's never above 24)."""
+    raw = attack + e_focus
+    return min(raw, BOSS_MAX_HIT) if name == BOSS else raw
+
+
+def focus_after(name: str, temperament: str, e_focus: float) -> float:
+    """The enemy's focus after it focuses: the boss stacks up to 3 times; Aggressive,
+    Defensive and Serene enemies replace the old focus; Strong Willed and Erratic stack."""
+    amount = ENEMIES[name].focus
+    if name == BOSS:
+        return min(e_focus + amount, focus_cap(name))
+    if temperament in NO_FOCUS_STACKING:
+        return amount
+    return e_focus + amount
 
 
 def enemy_can(name: str, action: str, e_hp: float, e_max: float, e_focus: float = 0) -> bool:
@@ -551,13 +624,13 @@ def fight(ui, state, name: str) -> str:
 
     e_hp = enemy.hp
     e_max = enemy.hp
-    e_atk = enemy.atk
     e_armor = enemy.armor
     e_block = enemy.block
-    e_heal = enemy.heal
-    e_focus_amount = enemy.focus
     e_focus = 0
     temperament = boss_temperament(e_hp, e_max) if boss else random.choice(TEMPERAMENTS)
+    streak = Streak()
+    # the value each action's next use would have, as last told to the UI
+    shown = {a: enemy_action_value(name, temperament, a) for a in ("attack", "block", "heal")}
 
     r_run = random.randint(1, 3)
 
@@ -660,10 +733,14 @@ def fight(ui, state, name: str) -> str:
 
         e_choice = roll_enemy_action(enemy_weights(name, temperament, e_hp, e_max, e_focus))
 
+        streak.record(e_choice)
+        value = (enemy_action_value(name, temperament, e_choice, streak.run)
+                 if e_choice != "focus" else 0)
+
         if e_choice == "attack":
             armor = combat_stats(state)["armor"]
             cap = state.hp_cap()
-            atk = e_atk + e_focus
+            atk = enemy_hit(name, value, e_focus)
             stopped = block + armor
             store_hp = state.hp
             state.hp -= atk - stopped
@@ -694,24 +771,29 @@ def fight(ui, state, name: str) -> str:
 
         elif e_choice == "heal":
             before = e_hp
-            e_hp = min(e_max, e_hp + e_heal)
+            e_hp = min(e_max, e_hp + value)           # heal still stops at max HP
             ui.log(f"The {name} recovered {fmt(e_hp - before)} hp and has {fmt(e_hp)}/{fmt(e_max)} hp.")
             ui.combat_event("enemy", "heal", e_hp - before, e_hp)
             new_phase(e_hp)
 
         elif e_choice == "block":
-            e_block += ENEMY_BLOCK
+            e_block = value
             ui.log(f"The {name} prepared to defend.")
             ui.combat_event("enemy", "block_on", e_block)
 
         else:
-            gained = e_focus_amount
-            cap = focus_cap(name)
-            if cap is not None:
-                gained = min(gained, cap - e_focus)
-            e_focus += gained
+            before = e_focus
+            e_focus = focus_after(name, temperament, e_focus)
+            gained = e_focus if name != BOSS and temperament in NO_FOCUS_STACKING else e_focus - before
             ui.log(f"The {name} focused its senses and gained +{fmt(gained)} attack for one turn.")
             ui.combat_event("enemy", "focus_on", e_focus)     # the total stacked focus
+
+        # T11b: tell the UI when the value of a next attack, block or heal changes
+        for action in ("attack", "block", "heal"):
+            nxt = enemy_action_value(name, temperament, action, streak.next_run(action))
+            if nxt != shown[action]:
+                shown[action] = nxt
+                ui.combat_event("enemy", "streak", nxt, info=action)
 
 
 def _win(ui, state, name: str) -> None:

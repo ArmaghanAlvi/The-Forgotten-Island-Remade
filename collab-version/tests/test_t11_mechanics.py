@@ -2,6 +2,7 @@
 
 Everything runs on ScriptedUI with fixed seeds, so it is repeatable.
 """
+import contextlib
 import random
 import unittest
 from collections import Counter
@@ -596,24 +597,155 @@ class BossTests(unittest.TestCase):
                           ("enemy", "temperament", "Defensive"),
                           ("enemy", "damage", 31, 10), ("enemy", "temperament", "Serene")])
 
-    def test_focus_cap(self):
+    def test_focus_cap_is_three_stacks(self):
         state = GameState(hunger=0, hp=20, weapon="Magic Spear", weapon_dmg=8)
         ui = self.boss_fight(state, ["block"] * 5, ["focus"] * 4)
         focus = [e[2] for e in events(ui, "enemy") if e[1] == "focus_on"]
-        self.assertEqual(focus, [5, 10, 15, 16])                  # the total stacked focus
-        self.assertIn("The Guardian Beast focused its senses and gained +1 attack for one turn.", ui.output)
-        self.assertNotIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 16))
-        self.assertIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 15))
+        self.assertEqual(focus, [5, 10, 15, 15])                  # the total stacked focus
+        self.assertEqual(mechanics.focus_cap(BOSS), 15)
+        self.assertNotIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 15))
+        self.assertIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 10))
+
+    def test_streaks_plus_one_uncapped_and_reset_on_a_break(self):
+        state = GameState(hunger=0, hp=1000, weapon="Magic Spear", weapon_dmg=8)
+        ui = self.boss_fight(state, ["focus"] * 9,
+                             ["attack"] * 4 + ["block"] * 3 + ["attack"] + ["focus"])
+        evs = events(ui, "enemy")
+        self.assertEqual([e[2] for e in events(ui, "player") if e[1] == "damage"], [8, 9, 10, 11, 8])
+        self.assertEqual([e[2] for e in evs if e[1] == "block_on"][1:], [2, 3, 4])   # [0]: its starting block
+        self.assertEqual([(e[2], e[3]) for e in evs if e[1] == "streak"],
+                         [(9, "attack"), (10, "attack"), (11, "attack"), (12, "attack"),
+                          (8, "attack"), (3, "block"), (4, "block"), (5, "block"),
+                          (9, "attack"), (2, "block"), (8, "attack")])
+        self.assertEqual([mechanics.enemy_action_value(BOSS, "Serene", "heal", r) for r in (1, 2, 3, 10)],
+                         [5, 6, 7, 14])
+
+    def test_raw_hit_never_above_24(self):
+        self.assertEqual([mechanics.enemy_action_value(BOSS, "Aggressive", "attack", r) for r in (1, 16, 17, 30)],
+                         [8, 23, 24, 24])
+        self.assertEqual(mechanics.enemy_hit(BOSS, 20, 15), 24)
+        self.assertEqual(mechanics.enemy_hit(BOSS, 8, 15), 23)
+        self.assertEqual(mechanics.enemy_hit("beast", 20, 15), 35)   # only the boss
+        state = GameState(hunger=0, hp=1000, weapon="Magic Spear", weapon_dmg=8)
+        ui = self.boss_fight(state, ["focus"] * 25, ["attack"] * 25)
+        hits = [e[2] for e in events(ui, "player") if e[1] == "damage"]
+        self.assertEqual(hits[:3], [8, 9, 10])
+        self.assertEqual(max(hits), 24)
+        self.assertEqual(hits[-1], 24)
 
     def test_one_hit_guarantee(self):
-        # Full HP (Full hunger), Magic Tunic (5 armor), blocking without a Shield (2):
-        # the boss's hardest hit, 8 + 16 = 24, leaves 3 HP.
-        state = GameState(hunger=4, hp=20, weapon="Magic Spear", weapon_dmg=8,
-                          armor_name="Magic Tunic", armor=5)
-        ui = self.boss_fight(state, ["block"] * 6, ["focus"] * 4 + ["attack"])
-        self.assertIn(("player", "damage", 17, 3), events(ui, "player"))
-        self.assertEqual(state.hp, 3)
-        self.assertEqual(ui.calls_named("combat_end"), [])
+        # Full HP (Full hunger), Magic Tunic (5 armor), blocking without a Shield (2): the
+        # boss's hardest hit, 24 raw, leaves 3 HP, whether from focus or a long attack streak.
+        class FullHP(ScriptedUI):
+            def combat_choose(inner, can_run):
+                inner.state.hp = 20
+                return super().combat_choose(can_run)
+
+        for rolls in (["focus"] * 3 + ["attack"], ["attack"] * 22, ["focus"] * 3 + ["attack"] * 20):
+            with self.subTest(rolls=len(rolls)):
+                state = GameState(hunger=4, hp=20, weapon="Magic Spear", weapon_dmg=8,
+                                  armor_name="Magic Tunic", armor=5)
+                ui = FullHP(["block"] * (len(rolls) + 1))
+                ui.start(state)
+                rest = list(rolls)
+                with mock.patch.object(mechanics, "roll_enemy_action",
+                                       side_effect=lambda w: rest.pop(0) if rest else "block"):
+                    random.seed(0)
+                    with self.assertRaises(OutOfAnswers):
+                        fight(ui, state, BOSS)
+                left = [e[3] for e in events(ui, "player") if e[1] == "damage"]
+                self.assertTrue(left)
+                self.assertGreaterEqual(min(left), 3)
+                self.assertEqual(ui.calls_named("combat_end"), [])
+        self.assertEqual(min(left), 3)
+
+
+class StreakTests(unittest.TestCase):
+    """T11b: runs of the same enemy action, the buffs they give, and focus stacking."""
+
+    def values(self, name, temperament, action, runs=9):
+        return [mechanics.enemy_action_value(name, temperament, action, r) for r in range(1, runs + 1)]
+
+    def test_buff_values_and_reset_after_three(self):
+        self.assertEqual(self.values("wolf", "Aggressive", "attack"), [2, 3, 4, 5, 2, 3, 4, 5, 2])
+        self.assertEqual(self.values("goblin", "Defensive", "block"), [2, 3, 4, 5, 2, 3, 4, 5, 2])
+        self.assertEqual(self.values("cougar", "Serene", "heal"), [1, 1.5, 2, 2.5, 1, 1.5, 2, 2.5, 1])
+        self.assertEqual(self.values("zombie", "Serene", "heal", 4), [3, 4.5, 6, 7.5])
+        # only the temperament's own action, and never for Strong Willed or Erratic
+        for t in ("Defensive", "Serene", "Strong Willed", "Erratic"):
+            self.assertEqual(self.values("bear", t, "attack", 5), [4] * 5, t)
+        for t in ("Aggressive", "Serene", "Strong Willed", "Erratic"):
+            self.assertEqual(self.values("goblin", t, "block", 5), [2] * 5, t)
+        for t in ("Aggressive", "Defensive", "Strong Willed", "Erratic"):
+            self.assertEqual(self.values("zombie", t, "heal", 5), [3] * 5, t)
+
+    def run_fight(self, name, temperament, rolls, answers, state=None):
+        state = state or GameState(hunger=0, hp=1000, weapon="Stone Dagger", weapon_dmg=1)
+        ui = ScriptedUI(answers)
+        ui.start(state)
+        rest = list(rolls)
+        with mock.patch.object(mechanics.random, "choice", return_value=temperament), \
+                mock.patch.object(mechanics, "roll_enemy_action", side_effect=lambda w: rest.pop(0)):
+            random.seed(0)
+            with contextlib.suppress(OutOfAnswers, IndexError):     # or the fight is won
+                fight(ui, state, name)
+        return ui, state
+
+    def streaks(self, ui):
+        return [(e[2], e[3]) for e in events(ui, "enemy") if e[1] == "streak"]
+
+    def test_aggressive_attack_run(self):
+        ui, _ = self.run_fight("bear", "Aggressive", ["attack"] * 5, ["block"] * 5)
+        self.assertEqual(ui.calls_named("combat_begin")[0][5]["temperament"], "Aggressive")
+        # the player blocks 2: the bear hits 4, 6, 8, 10, then 4 again
+        self.assertEqual([e[2] for e in events(ui, "player") if e[1] == "damage"], [2, 4, 6, 8, 2])
+        self.assertEqual(self.streaks(ui), [(6, "attack"), (8, "attack"), (10, "attack"),
+                                            (4, "attack"), (6, "attack")])
+        self.assertIn("The bear attacked you. You blocked 2 damage and have 994/20 hp remaining.", ui.output)
+
+    def test_a_different_action_breaks_the_run(self):
+        ui, _ = self.run_fight("bear", "Aggressive", ["attack", "attack", "focus", "attack", "attack"],
+                               ["block"] * 5)
+        # focus breaks the run (the attack value goes back to 4), then adds +1 to the next hit
+        self.assertEqual([e[2] for e in events(ui, "player") if e[1] == "damage"], [2, 4, 3, 4])
+        self.assertEqual(self.streaks(ui), [(6, "attack"), (8, "attack"), (4, "attack"),
+                                            (6, "attack"), (8, "attack")])
+
+    def test_defensive_block_run(self):
+        ui, _ = self.run_fight("goblin", "Defensive", ["block"] * 5 + ["attack"],
+                               ["focus"] * 5 + ["attack", "attack"],
+                               GameState(hunger=0, hp=1000, weapon="Test Blade", weapon_dmg=9))
+        evs = events(ui, "enemy")
+        self.assertEqual([e[2] for e in evs if e[1] == "block_on"], [1, 2, 3, 4, 5, 2])  # [0]: its start
+        self.assertEqual(self.streaks(ui), [(3, "block"), (4, "block"), (5, "block"), (2, "block"),
+                                            (3, "block"), (2, "block")])
+        # the player's focused hit (9 + 2) after the 5th block (2) and the armor (1) is stopped by 3
+        self.assertIn("You attacked the goblin. The goblin blocked 3 damage, and has 2/10 hp remaining.",
+                      ui.output)
+
+    def test_serene_heal_run_stops_at_max_hp(self):
+        state = GameState(hunger=0, hp=1000, weapon="Test Blade", weapon_dmg=10)
+        ui, _ = self.run_fight("zombie", "Serene", ["heal"] * 3 + ["attack"],
+                               ["attack"] + ["block"] * 4, state)
+        heals = [e[2:] for e in events(ui, "enemy") if e[1] == "heal"]
+        # 12 - (10 - 1 block) = 3; +3, +4.5, then +7.5 would pass 12: only 1.5
+        self.assertEqual(heals, [(3, 6), (4.5, 10.5), (1.5, 12)])
+        self.assertIn("The zombie recovered 4.5 hp and has 10.5/12 hp.", ui.output)
+        self.assertEqual(self.streaks(ui), [(4.5, "heal"), (6, "heal"), (7.5, "heal"), (3, "heal")])
+
+    def test_no_focus_stacking_for_aggressive_defensive_serene(self):
+        for t in ("Aggressive", "Defensive", "Serene"):
+            ui, _ = self.run_fight("beast", t, ["focus"] * 3, ["block"] * 3)
+            self.assertEqual([e[2] for e in events(ui, "enemy") if e[1] == "focus_on"], [2, 2, 2], t)
+            self.assertEqual(mechanics.focus_after("beast", t, 2), 2)
+
+    def test_strong_willed_and_erratic_stack_focus_without_buffs(self):
+        for t in ("Strong Willed", "Erratic"):
+            ui, _ = self.run_fight("beast", t, ["focus"] * 5 + ["attack"] * 3, ["block"] * 8)
+            self.assertEqual([e[2] for e in events(ui, "enemy") if e[1] == "focus_on"], [2, 4, 6, 8, 10], t)
+            # 6 + 10 focus, then 6, 6 (block 2): no streak buffs
+            self.assertEqual([e[2] for e in events(ui, "player") if e[1] == "damage"], [14, 4, 4], t)
+            self.assertEqual(self.streaks(ui), [], t)
 
 
 if __name__ == "__main__":
