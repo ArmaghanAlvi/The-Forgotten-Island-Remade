@@ -8,13 +8,18 @@ from art import scenes
 from art.scenes import SCENES, Scene
 
 REQUIRED = {"beach", "forest", "mysterious_forest", "tribe_camp", "village", "cave",
-            "volcano", "unknown_beach", "ocean"}
+            "volcano", "unknown_beach", "ocean", "hospital"}      # hospital: T9
+GAME_DIR = Path(__file__).resolve().parent.parent
 MAX_W, MAX_H = 72, 22
 
 
 class SceneArtTests(unittest.TestCase):
     def test_all_required_scenes_present(self):
         self.assertTrue(REQUIRED <= set(SCENES), f"missing: {REQUIRED - set(SCENES)}")
+
+    def test_ten_scenes(self):
+        self.assertEqual(len(SCENES), 10)
+        self.assertEqual(set(SCENES), REQUIRED)
 
     def test_scene_is_frozen_dataclass_with_contract_fields(self):
         self.assertTrue(dataclasses.is_dataclass(Scene))
@@ -79,6 +84,64 @@ class SceneArtTests(unittest.TestCase):
                 continue
             for n in names:
                 self.assertFalse(n.split(".")[0] in ("ui", "game"), n)
+
+
+class ArtToolTests(unittest.TestCase):
+    """T9: the art tools run from inside collab-version/ and are never imported by the game."""
+
+    def _load(self, name):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tool_" + name, GAME_DIR / "tools" / (name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_preview_shows_the_hospital(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self._load("preview_art").main(["hospital"]), 0)
+        import re
+        shown = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue()).split("\n")
+        self.assertEqual(shown[:len(SCENES["hospital"].rows)], SCENES["hospital"].rows)
+
+    def test_compose_art_reproduces_every_scene(self):
+        tool = self._load("compose_art")
+        self.assertEqual(tool.OUT, GAME_DIR / "art" / "scenes.py")
+        names = [name for name, _ in tool.SCENE_FUNCS]
+        self.assertEqual(set(names), REQUIRED)
+        for name, fn in tool.SCENE_FUNCS:
+            with self.subTest(scene=name):
+                rows, cols = fn().result()
+                composed = scenes._scene("\n" + "\n".join(r.rstrip() for r in rows) + "\n",
+                                         "\n" + "\n".join(c.rstrip() for c in cols) + "\n",
+                                         tool.OVERRIDES.get(name))
+                self.assertEqual(composed, SCENES[name])
+
+    def test_tools_are_never_imported_by_the_game(self):
+        for folder in ("game", "ui", "art"):
+            for path in (GAME_DIR / folder).glob("*.py"):
+                tree = ast.parse(path.read_text())
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        names = [a.name for a in node.names]
+                    elif isinstance(node, ast.ImportFrom):
+                        names = [node.module or ""]
+                    else:
+                        continue
+                    for n in names:
+                        self.assertNotIn(n.split(".")[0], ("tools", "compose_art", "art_html", "preview_art"),
+                                         f"{path.name} imports {n}")
+        main_src = (GAME_DIR / "main.py").read_text()
+        self.assertNotIn("compose_art", main_src)
+        self.assertNotIn("art_html", main_src)
+
+    def test_hospital_has_no_people(self):
+        # no faces, heads or stick figures: the bed is empty
+        text = "\n".join(SCENES["hospital"].rows)
+        for figure in ("\\o/", "(o.o)", "O-", "(:", ":)"):
+            self.assertNotIn(figure, text)
 
 
 if __name__ == "__main__":

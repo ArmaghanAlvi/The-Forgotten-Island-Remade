@@ -14,13 +14,14 @@ HUNT_WINDOW = (0.25, 0.75)
 ACTIONS = ["Rest", "Hunt", "Manage resources"]
 SPEARS = ("Wooden Spear", "Stone Spear", "Bone Spear", "Magic Spear")
 
-# Shown by the combat view as tooltips (T7). Text from the old "help" option.
+# Shown by the combat view as tooltips (T7). Since T9 these are format templates: fill
+# them with format_combat_help(combat_stats(state)), so the numbers match the fight.
 COMBAT_HELP = {
-    "attack": "Attack - does as much damage as your weapin to the enemy (no weapon means only 0.5 damage)",
-    "block": "Block - Blocks 2 damage from the enemy (5 if you have a shield)",
-    "heal": "Heal - Recovers 2 health (5 if you have a Magic Tunic)",
-    "focus": "Focus - +2 damage for one turn (5 if you have a Magic Spear)",
-    "run": "Run - Allows you to escape the battle; doesn't always work",
+    "attack": "Attack - deal damage [{attack}]",
+    "block": "Block - block damage [{block}]",
+    "heal": "Heal - recover health [{heal}]",
+    "focus": "Focus - increase damage for one turn [+{focus}]",
+    "run": "Run - try to escape the battle",
 }
 
 
@@ -175,7 +176,8 @@ class Recipe:
     cost: dict           # material -> amount
     kind: str            # "weapon" | "armor" | "item"
     value: float = 0     # weapon damage or armor points
-    better_if: float = 0  # "You already have a better ..." when the current value is above this
+    better_if: float = 0  # "You already have a better ..." / "better armor" when the current
+                          # value is above this; equal to `value` for weapons and armor alike
     message: str = ""
 
 
@@ -192,7 +194,7 @@ RECIPES = [
            message="You crafted a stone ax!\n-2 sticks\n-2 stone"),
     Recipe("Bow: 2 sticks, 2 vines", "Bow", {"sticks": 2, "vines": 2}, "item",
            message="You crafted a bow!\n-2 stick\n-2 vines"),
-    Recipe("Shell Armor: 8 turtleshell shards", "Shell Armor", {"turtle_shell": 8}, "armor", 1, 2,
+    Recipe("Shell Armor: 8 turtleshell shards", "Shell Armor", {"turtle_shell": 8}, "armor", 1, 1,
            "You crafted a Shell Armor!\n-8 turtleshell shards"),
 ]
 CRAFT_BACK = "Back"
@@ -329,14 +331,60 @@ def combat(ui, state) -> str:
     return fight(ui, state, pick_enemy(state.setting))
 
 
+# ---- the player's combat numbers (T9) ---------------------------------------------------
+BASE_BLOCK = 2
+SHIELD_BLOCK = 3          # extra block with a Shield
+BASE_HEAL = 2
+TUNIC_HEAL = 5            # heal with the Magic Tunic
+BASE_FOCUS = 2
+SPEAR_FOCUS = 3           # extra focus with the Magic Spear
+NO_WEAPON_ATTACK = 0.5
+
+
+def combat_stats(state) -> dict:
+    """The player's combat numbers and gear, by the same rules fight() uses (fight() reads
+    its numbers from here). Never changes the state."""
+    attack = float(state.weapon_dmg) if state.weapon is not None else NO_WEAPON_ATTACK
+    has_shield = "Shield" in state.inventory
+    block = BASE_BLOCK + (SHIELD_BLOCK if has_shield else 0)
+    heal = TUNIC_HEAL if state.armor_name == "Magic Tunic" else BASE_HEAL
+    focus = BASE_FOCUS + (SPEAR_FOCUS if state.weapon == "Magic Spear" else 0)
+    armor = float(state.armor)
+
+    if state.weapon is None:
+        gear = [{"slot": "Weapon", "name": "None", "effect": fmt(attack) + " attack"}]
+    else:
+        effect = fmt(attack) + " attack"
+        if state.weapon == "Magic Spear":
+            effect += ", +" + fmt(focus) + " focus"
+        gear = [{"slot": "Weapon", "name": state.weapon, "effect": effect}]
+    if state.armor_name is not None:
+        effect = fmt(armor) + " armor"
+        if state.armor_name == "Magic Tunic":
+            effect += ", heal " + fmt(heal)
+        gear.append({"slot": "Armor", "name": state.armor_name, "effect": effect})
+    if has_shield:
+        gear.append({"slot": "Shield", "name": "Shield", "effect": "+" + fmt(SHIELD_BLOCK) + " block"})
+
+    return {"attack": float(attack), "block": float(block), "heal": float(heal),
+            "focus": float(focus), "armor": armor, "gear": gear}
+
+
+def format_combat_help(stats: dict) -> dict[str, str]:
+    """COMBAT_HELP filled in with the numbers from combat_stats(), without a trailing ".0"."""
+    numbers = {k: fmt(v) for k, v in stats.items() if isinstance(v, (int, float))}
+    return {action: text.format(**numbers) for action, text in COMBAT_HELP.items()}
+
+
 def fight(ui, state, name: str) -> str:
     """Returns "win" | "fled" | "lose". A loss adds 1 to state.death_count."""
     enemy = ENEMIES[name]
     if state.weapon is None:
-        state.weapon_dmg = 0.5
+        state.weapon_dmg = NO_WEAPON_ATTACK
+    stats = combat_stats(state)      # the same numbers the combat view shows
 
     block = 0
-    heal = 2
+    heal = stats["heal"]
     focus = 0
 
     e_hp = enemy.hp
@@ -368,7 +416,7 @@ def fight(ui, state, name: str) -> str:
             choice = ui.combat_choose(name not in CANT_RUN)
 
             if choice == "attack":
-                dmg = state.weapon_dmg + focus
+                dmg = stats["attack"] + focus
                 stopped = e_block + e_armor
                 store_e_hp = e_hp
                 e_hp -= dmg - stopped
@@ -396,35 +444,25 @@ def fight(ui, state, name: str) -> str:
                 break
 
             elif choice == "heal":
-                if state.armor_name == "Magic Tunic":
-                    heal = 5
                 before = state.hp
-                if state.hp == initial_hp:
-                    print_heal = 0
-                else:
-                    state.hp += heal
-                    print_heal = heal
+                state.hp += heal
                 # Makes it so that hp can't be more than the initial hp
                 if state.hp > initial_hp:
-                    print_heal = state.hp - initial_hp
                     state.hp = initial_hp
-                ui.log(f"You take a momement to catch your breath. You recovered {fmt(print_heal)} hp and have {fmt(state.hp)}/{initial_hp} hp.")
+                print_heal = state.hp - before      # the HP actually healed (T9)
+                ui.log(f"You take a moment to catch your breath. You recovered {fmt(print_heal)} hp and have {fmt(state.hp)}/{initial_hp} hp.")
                 ui.combat_event("player", "heal", state.hp - before, state.hp)
                 break
 
             elif choice == "block":
-                block += 2
-                if "Shield" in state.inventory:
-                    block += 3
+                block += stats["block"]
                 ui.log("You prepare to defend.")
                 ui.combat_event("player", "block_on", block)
                 break
 
             elif choice == "focus":
-                focus = 2
-                if state.weapon == "Magic Spear":
-                    focus += 3
-                ui.log(f"You focus on your breathing and gain +{focus} attack for one turn.")
+                focus = stats["focus"]
+                ui.log(f"You focus on your breathing and gain +{fmt(focus)} attack for one turn.")
                 ui.combat_event("player", "focus_on", focus)
                 break
 
@@ -438,7 +476,7 @@ def fight(ui, state, name: str) -> str:
                 return "fled"
 
         # ---- enemy's turn ----
-        ui.log(f"Its the {name}'s turn.")
+        ui.log(f"It's the {name}'s turn.")
         if e_block:
             ui.combat_event("enemy", "block_off")
         e_block = 0
@@ -448,13 +486,13 @@ def fight(ui, state, name: str) -> str:
 
             if e_choice == 1:
                 atk = e_atk + e_focus
-                stopped = block + state.armor
+                stopped = block + stats["armor"]
                 store_hp = state.hp
                 state.hp -= atk - stopped
                 if state.hp <= 0:
                     state.hp = 0
 
-                if block == 0 and state.armor == 0:
+                if block == 0 and stats["armor"] == 0:
                     ui.log(f"The {name} attacked you. You have {fmt(state.hp)}/{initial_hp} hp remaining.")
                     ui.combat_event("player", "damage", store_hp - state.hp, state.hp)
                 elif stopped < atk:

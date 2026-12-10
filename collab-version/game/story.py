@@ -18,14 +18,14 @@ def intro(ui, state) -> None:
     ui.clear_story()
     ui.set_scene("beach")
     s = ui.story
-    s("You wake up laying on sand. You get up and look around, not recongnising your surroundings.", 3)
+    s("You wake up laying on sand. You get up and look around, not recognising your surroundings.", 3)
     s("You seem to be on the beach of an island.", 3)
     s("There is a forest next to the beach, and on the other side is just ocean.", 3)
-    s("You look out to sea and strain your eyes, hoping to see somehting. A boat or ship maybe.", 0)
+    s("You look out to sea and strain your eyes, hoping to see something. A boat or ship maybe.", 0)
     ui.dots(3)
     s("Nothing.", 3)
     s("You strain your memory, trying to remember how you got here.", 3)
-    s("And then you realize that you can't remmeber anything at all.", 3)
+    s("And then you realize that you can't remember anything at all.", 3)
     s("Not a single memory.", 4)
     s("You take inventory of what you have, and realize that you don't have anything with you other than what you are wearing.", 3)
     s("You have your clothes and an old brass, analog wristwatch.", 3)
@@ -82,6 +82,27 @@ def restart_text(ui, state) -> None:
         else:
             _restart_random_2(s)
     ui.dots(3)
+    if state.raft_death:
+        raft_memory(ui, state)
+
+
+RAFT_MEMORY = (
+    "You look out over the ocean.",
+    "You had been close.",
+    "So close.",
+    "If only you could've chopped and bound some logs, built something to float.",
+    "You might have been able to get off this forsaken island.",
+)
+
+
+def raft_memory(ui, state) -> None:
+    """T9: after dying at the unfamiliar beach without a way to build the raft (Event 6a),
+    the next restart passage is followed by this memory. Plays once per such death.
+    (The restart passage's dots come right before it.)"""
+    for line in RAFT_MEMORY:
+        ui.story(line, 3)
+    ui.dots()
+    state.raft_death = False
 
 
 def start_story(ui, state) -> str:
@@ -92,7 +113,7 @@ def start_story(ui, state) -> str:
     s("A pang of hunger hits your stomach, and You feel like you haven't eaten for days.", 3)
     s("You realize that if you want to survive, you need to start moving.", 3)
     s("You need to food and a way off of this island.", 3)
-    s("Food is definately a priority. However, you don't recognise any plants here.", 3)
+    s("Food is definitely a priority. However, you don't recognise any plants here.", 3)
     s("You need to hunt, but you don't have any hunting weapons.", 3)
     s("Looks like you'll have to make some.", 4)
 
@@ -125,7 +146,7 @@ def start_story(ui, state) -> str:
             break
     ui.set_scene("forest")
     s("You decide to explore the forest to see if you can find anything useful.", 3)
-    s("As you walk between the trees, filtered sunlight ocassionally breaking through the canopy and splashing onto your face, you hear the sounds of nature all around you.", 6)
+    s("As you walk between the trees, filtered sunlight occasionally breaking through the canopy and splashing onto your face, you hear the sounds of nature all around you.", 6)
     s("You hear small animals skittering through the undergrowth, and larger animals rustling through the forest.", 4)
     s("It would probably be best to stay away from those.", 3)
     s("You hear something crashing through the undergrowth.", 3)
@@ -172,7 +193,7 @@ def start_story(ui, state) -> str:
         return "time"
 
     if choice == "Run":
-        s("You turn around and flee. Its better that you don't get involved.", 3)
+        s("You turn around and flee. It's better that you don't get involved.", 3)
         s("However, your movement alerts the tribesmen, and thinking that you are an animal, they cast their spears and arrows in your direction.", 3)
         s("You are hit in three spots and you fall to the ground.", 3)
         s("You hear alarmed voices as the hunting party catches up to you, but your vision is already going black.", 3)
@@ -194,11 +215,11 @@ def branch1(ui, state) -> str:
 
     # Event 4a
     ui.clear_story()
-    s("You get up and approach the group quickly and aggresively, hoping to steal some of their weapons and supplies", 3)
+    s("You get up and approach the group quickly and aggressively, hoping to steal some of their weapons and supplies", 3)
     s("However, you underestimated the group's size", 3)
     s("It is a hunting party of around 7-8 people", 3)
     s("You try attacking one now that you've already come this far, but someone hits you on the head with something blunt.", 3)
-    s("You black out immidiately.", 3)
+    s("You black out immediately.", 3)
     ui.dots(7)
 
     state.hour += 6
@@ -212,7 +233,7 @@ def branch1(ui, state) -> str:
     if "Stone Knife" not in state.inventory:
         s("You struggle helplessly against your bonds trying to get out. If only you had a way to cut them.", 3)
         s("Eventually you feel the wooden pole being picked up.", 3)
-        s("Realizing what was about to happen, you struggle and kick, but its no use.", 3)
+        s("Realizing what was about to happen, you struggle and kick, but it's no use.", 3)
         s("The pole is hoisted up, and thrown into the fire, taking you along with it", 3)
         s("You let out screams of agony as you watch your skin began to burn and shrivel", 3)
         s("This is the end for you. Here is where you die.", 3)
@@ -222,7 +243,7 @@ def branch1(ui, state) -> str:
 
     state.inventory = ("Stone Knife",)
     s("However, they seem to have missed the small stone knife you made", 3)
-    s("You use your knife to cut yourself free, and you run towards the village enterance.", 3)
+    s("You use your knife to cut yourself free, and you run towards the village entrance.", 3)
     s("On the way, you grab a leather tunic and a bone spear", 3)
     state.weapon = "Bone Spear"
     state.weapon_dmg = 3
@@ -252,7 +273,7 @@ def branch1(ui, state) -> str:
         state.death_count += 1
         return "death"
     elif choice == "Left":
-        s("You turn left and run straght into a tree.", 3)
+        s("You turn left and run straight into a tree.", 3)
         s("So much for getting away.", 3)
         s("Your head is spinning as you get up, and you wobble a few steps, trying to continue running.", 3)
         s("However, the tribesmen had caught up to you while you had been dazed.", 3)
@@ -263,19 +284,19 @@ def branch1(ui, state) -> str:
 
     s("You look back and see glimpses of the tribesmen through the trees.", 2.5)
     s("You realize that they will soon outrun you, so while they are still far enough away that they can't see you properly, you throw yourself to the right.", 4)
-    s("You land in a patch of bushes, and a hald a minute later, you hear footsteps thunder past you.", 2.5)
+    s("You land in a patch of bushes, and a half a minute later, you hear footsteps thunder past you.", 2.5)
     s("You wait until you can no longer hear their footsteps", 2)
     ui.dots(3)
     s("Once you can no longer hear your pursuer's footsteps, you keep running on your new path to the right.", 3)
     ui.set_scene("unknown_beach")
-    s("You eventually end up on an unfamilar beach", 3)
+    s("You eventually end up on an unfamiliar beach", 3)
     time_keeping(state)
     if out_of_time(state):
         return "time"
     state.setting = "beach"
 
     # Event 6a
-    s("You have a little bit of time to make final preperations before you leave this island.", 3)
+    s("You have a little bit of time to make final preparations before you leave this island.", 3)
     actions(ui, state)
 
     if "Stone Ax" in state.inventory:
@@ -286,14 +307,15 @@ def branch1(ui, state) -> str:
             s("You take your vines and use them to bind the logs together, making a raft.", 3)
             ui.set_scene("ocean")
             s("Just as you begin to push off from the shore, the tribesmen catch up.", 3)
-            s("One of them shouts something in a different langauge, and they rush to shore and begin shooting arrows at you.", 3)
+            s("One of them shouts something in a different language, and they rush to shore and begin shooting arrows at you.", 3)
             s("Thankfully, they miss, and soon, you are out of range.", 3)
             return "escape"
         s("Your heart falters when you realize that you don't have anything to bind your logs with.", 3)
         s("You look around wildly, trying to find some good vines, but then you hear a rustling in the trees.", 3)
         s("The tribe had tracked you and caught up.", 3)
-        s("An arrow flys through the forest and fills your vision before everything goes black.", 3)
+        s("An arrow flies through the forest and fills your vision before everything goes black.", 3)
         state.death_count += 1
+        state.raft_death = True          # failed the raft escape: remembered next restart
         return "death"
 
     s("Your heart beats rapidly as you realize that you need to build a raft to get off of this island", 3)
@@ -305,6 +327,7 @@ def branch1(ui, state) -> str:
     s("You fall to the ground, struggling for breath as your life's blood seeps into the sand.", 3)
     s("You go still and everything goes black.", 3)
     state.death_count += 1
+    state.raft_death = True              # failed the raft escape: remembered next restart
     return "death"
 
 
@@ -374,7 +397,7 @@ def branch2(ui, state) -> str:
 
     # Event 6b
     s("Your fight brought you deeper into the forest.", 3)
-    s("You see a small cave enterance in a nearby rock face. There might be something useful in there.", 3)
+    s("You see a small cave entrance in a nearby rock face. There might be something useful in there.", 3)
 
     choice = ui.choose("Where do you want to explore?", ["Cave", "Forest"])
     if choice == "Forest":
@@ -399,7 +422,7 @@ def branch2(ui, state) -> str:
     s("Aha! You found something different. There is a depiction of an analog wristwatch on fire. The watch looks vaguely familiar...", 3)
     s("You look at the watch on your wrist. It is identical to the watch in the image on the wall.", 3)
     ui.set_scene("mysterious_forest")
-    s("You know what you must do. You go out side and look over the trees", 3)
+    s("You know what you must do. You go outside and look over the trees", 3)
     s("You see a tall volcano in the center of the island, and make your way towards it.", 3)
     s("On the way, you decide to take a break, but you want to do something useful.", 3)
 
@@ -448,7 +471,7 @@ def branch2(ui, state) -> str:
         s("It worked! The day didn't restart!", 3)
 
     s("You lean back into the bed of furs and cloth, making yourself comfortable.", 3)
-    s("You fall asleep immidiately, content.", 3)
+    s("You fall asleep immediately, content.", 3)
 
     ui.dots(5)
     return "new_beginnings"

@@ -11,7 +11,7 @@ import time
 
 from game import mechanics
 from game.mechanics import fmt
-from game.state import AUTO_SPEED
+from game.state import auto_wait
 from game.ui_api import GameUI
 
 try:
@@ -138,10 +138,11 @@ class PlainUI(GameUI):
 
     def story(self, text: str, delay: float) -> None:
         self._print(text)
+        self._print()                    # one empty line after each story line (T9)
         if self._manual():
             self._wait_key()
         else:
-            self._sleep(delay * AUTO_SPEED)
+            self._sleep(auto_wait(text, delay))
 
     def timed_line(self, text: str, seconds: float) -> None:
         self._print(text)
@@ -258,6 +259,13 @@ class PlainUI(GameUI):
         self.clear_story()
         self._sleep(3)
 
+    def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None:
+        self._print("*the world cracks*")
+        self._print(f"{end_time} ... {start_time}")
+        if date_text is not None:
+            self._print(date_text)
+        self._sleep(3)
+
     def ending_mode(self, on: bool) -> None:
         pass
 
@@ -371,6 +379,6 @@ def _recording(name):
     return wrapper
 
 
-for _name in sorted(GameUI.__abstractmethods__):
+for _name in sorted(GameUI.__abstractmethods__ | {"day_reset"}):
     setattr(ScriptedUI, _name, _recording(_name))
 del _name

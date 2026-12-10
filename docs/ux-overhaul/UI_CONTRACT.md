@@ -59,7 +59,7 @@ class GameUI(ABC):
     def stop(self) -> None: ...
 
     # story pane (left half)
-    def story(self, text: str, delay: float) -> None: ...  # one story line. Auto: wait delay * AUTO_SPEED. Manual: wait for Enter/Space/click. No "(ENTER)" text, no blank line after.
+    def story(self, text: str, delay: float) -> None: ...  # one story line. Auto: wait game.state.auto_wait(text, delay) (T9; section 9). Manual: wait for Enter/Space/click. No "(ENTER)" text. Step 4: one empty line follows each story line (PlainUI prints it; TerminalUI see sections 4-7).
     def timed_line(self, text: str, seconds: float) -> None: ...  # print, then wait exactly `seconds`, in both modes (insanity ending)
     def log(self, text: str) -> None: ...              # print at once, no wait (combat messages)
     def banner(self, block: str) -> None: ...          # multi-line ASCII banner, printed at once
@@ -88,11 +88,19 @@ class GameUI(ABC):
     def combat_end(self, result: str, message: str = "") -> None: ...
         # result: "win" | "fled" | "lose". win/fled: clear the box, show the message, then fade the box out.
         # lose: no message (the game calls death() next). Always unfreezes the status box, which then flashes the changes.
-    def death(self) -> None: ...                       # right half fades to black, holds, then returns; used for EVERY death and for the hour-24 restart
+    def death(self) -> None: ...                       # right half fades to black, holds, then returns; used for EVERY death (starvation too)
+    def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None: ...
+        # T9: the hour-24 restart only (deaths still use death()). The game always calls
+        # day_reset("12:00 AM", "6:00 AM", date): date is "3/14/22", or None on the first loop of a
+        # playthrough (no earlier death or restart), because the restart passage that follows
+        # reveals the date. NOT abstract: the GameUI default calls self.death().
+        # PlainUI prints "*the world cracks*", "12:00 AM ... 6:00 AM", then the date if not None.
+        # TerminalUI (T10): the world cracks, the clock counts back hour by hour from end_time to
+        # start_time, then the date appears if given.
     def ending_mode(self, on: bool) -> None: ...       # on: right half disappears, story pane goes full width
 ```
 
-`AUTO_SPEED = 0.62` lives in `game/state.py`. Auto vs manual is `state.text_mode` ("auto" or "manual").
+`AUTO_SPEED = 0.62` and `auto_wait()` live in `game/state.py`. Auto vs manual is `state.text_mode` ("auto" or "manual").
 
 ## 4. State snapshot and flash colors
 
@@ -231,3 +239,12 @@ def ground_style(scene: str | None, water: bool = False, char: str = "─") -> t
 - Insanity ending: 100 lines of "You don't know". The delay starts at 3.0 s and is multiplied by 0.9 after each line, with a floor of 0.05 s. Uses `timed_line`.
 - Action menu options: "Rest", "Hunt", "Manage resources". "Status" is no longer an action. Hunt is disabled with the reason "You need a spear or a bow" when appropriate.
 - Combat buttons: Attack, Block, Heal, Focus as a 2×2 grid, plus a small Run button below. Run is disabled with "You can't run from this fight" when `can_run` is False.
+- Auto timing (T9): `game.state.auto_wait(text: str, delay: float) -> float` is how long auto mode waits after a story line:
+  `min(8.0, max(0.9 + 0.045 * len(visible_text), delay * AUTO_SPEED))`, where `visible_text` is `text` without escape codes (`game.state.strip_escapes`). The second term keeps the authored dramatic pauses. Manual mode doesn't use it; `dots()` and `timed_line()` don't either.
+- Combat numbers (T9): `game.mechanics.combat_stats(state) -> dict` gives `{"attack", "block", "heal", "focus", "armor"}` as floats plus `"gear"`: a list of `{"slot", "name", "effect"}` for Weapon (always there; `"None"`, `"0.5 attack"` without a weapon), Armor and Shield (only when you have them), e.g. `{"slot": "Weapon", "name": "Magic Spear", "effect": "8 attack, +5 focus"}`. `fight()` reads its numbers from it, so the two always agree. It never changes the state.
+- `COMBAT_HELP` (T9) holds format templates (`"Attack - deal damage [{attack}]"`, …, `"Focus - increase damage for one turn [+{focus}]"`, and `"Run - try to escape the battle"` without a number; wording from T9c). Fill them with `game.mechanics.format_combat_help(stats) -> dict[str, str]`, which shows numbers without a trailing ".0".
+- Ending gap (T9): after an ending's ASCII banner the game calls `ui.banner("\n" * 8)` before the next text. Banners are drawn exactly as written.
+- Endings (T9b): every ending calls `ending_mode(True)` first, before its first line, and calls no `set_scene` during the ending: no art in any ending.
+- Hospital scene (T9): `art.scenes.SCENES` has a 10th key, `hospital` (a hospital room: empty bed with blankets, window, IV stand, heart monitor, door; no people), kept but unused by the game for now (T9b). Same size limits as the other scenes. `tools/compose_art.py` draws every scene; `--check` compares with `art/scenes.py`, `--write` regenerates the scene data and keeps the ground section.
+- Hour-24 restart (T9): `flow` calls `ui.day_reset("12:00 AM", "6:00 AM", date)` instead of `death()` (section 3); starvation and every other death still call `death()`.
+- Raft memory (T9): dying at the unfamiliar beach because the raft can't be built (Event 6a: no Stone Ax, or too few vines) sets `state.raft_death`. The next restart passage (which ends with `dots()`) is followed by five `story(..., 3)` lines (`game.story.RAFT_MEMORY`) and another `dots()`, then Event 1; the flag is cleared. If the Insanity ending comes instead of that restart, the flag is cleared without playing.

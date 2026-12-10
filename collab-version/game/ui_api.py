@@ -25,8 +25,8 @@ class GameUI(ABC):
     # ---- story pane (left half) ------------------------------------------------------
     @abstractmethod
     def story(self, text: str, delay: float) -> None:
-        """One story line. Auto: wait delay * AUTO_SPEED. Manual: wait for Enter/Space/click.
-        No "(ENTER)" text and no blank line after."""
+        """One story line. Auto: wait game.state.auto_wait(text, delay). Manual: wait for
+        Enter/Space/click. No "(ENTER)" text. One empty line follows each story line (Step 4)."""
 
     @abstractmethod
     def timed_line(self, text: str, seconds: float) -> None:
@@ -118,8 +118,16 @@ class GameUI(ABC):
 
     @abstractmethod
     def death(self) -> None:
-        """Right half fades to black, holds, then returns. Used for every death and for the
-        hour-24 restart."""
+        """Right half fades to black, holds, then returns. Used for every death (starvation
+        included). The hour-24 restart uses day_reset() instead."""
+
+    def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None:
+        """The hour-24 restart (T9). The game always calls it as
+        day_reset("12:00 AM", "6:00 AM", date), where date is "3/14/22", or None on the first
+        loop of a playthrough (the restart passage that follows reveals the date).
+        TerminalUI: the world cracks, the clock runs back hour by hour from end_time to
+        start_time, then the date appears if given. This default just calls death()."""
+        self.death()
 
     @abstractmethod
     def ending_mode(self, on: bool) -> None:
