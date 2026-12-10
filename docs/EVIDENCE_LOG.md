@@ -742,3 +742,18 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Claude Code (ticket B3-CC-E v2); decisions by Owner.
 - **Evidence:** `site/versions.json`; `docs/COMPARISON.md`; `docs/evidence/collab/COLLAB_CHECKS.md` (manifest re-check).
 - **Why it matters:** All six versions now have labor facts in the manifest, and the side-by-side comparison exists before any human playthrough.
+
+### 2026-12-10 — Redeploy, round 2 (Stage 8)
+- **What:** The owner redeployed the site and the terminal server after Collab and ticket E v2, then checked the live site.
+  - **Terminal server.** `make deploy-terminal` succeeded.
+  - **Site.** The owner dragged `site/` onto the Deploys tab of the-forgotten-island-remade on Netlify.
+  - **Checks, in a private window on https://the-forgotten-island-remade.netlify.app.** Collab's Play reached its title screen. Original, Repaired (bugfix), vA, vB and vC were also checked and reached theirs. The original still plays. No versions are still planned, so there is no "(not made yet)" to check.
+  - **About panels:** as expected.
+  - **Directed at the owner's normal window size:** the split screen shows.
+  - **Hunting over the network:** normal.
+  - **Earlier deploy.** An earlier round-2 deploy happened about Dec 10, 02:30, after commit f5fb50d (Fly release v3 and a Netlify drop) and was not logged. This deploy adds ticket E v2's manifest changes.
+  - **Deferred.** The optional informal playtest (8d) is deferred to Stage 10.
+  - All six versions now live.
+- **Who did the work:** Owner (deploy and checks); Claude Code (ticket B3-CC-B v1.2) (entry).
+- **Evidence:** the live site; `site/versions.json`.
+- **Why it matters:** The deployed site now matches the repo's round-2 manifest, so every version can be played side by side.
