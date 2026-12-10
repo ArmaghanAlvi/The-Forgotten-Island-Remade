@@ -52,6 +52,8 @@ collab-version/
 
 Game code (`game/*`) must never call `print`, `input`, `time.sleep` or `os.system`. It calls only these methods:
 
+Time (T11): the game raises `game.state.TimeUp(reason)` (`.reason` is `"midnight"` or `"starved"`) whenever the day ends, from wherever it happens: story time, running, rest. TerminalUI also runs a **live clock** while the player is in control (menus, story choices, notices, the hunt and combat): `state.advance_minutes(1)` once per real second elapsed while an overlay view is running, never during story lines, dots, wait_continue, fades, rest, death, day_reset or the too-small pause, and never with `FI_TEST_FAST=1`. When `advance_minutes` returns a reason, TerminalUI ends the view cleanly and raises `TimeUp(reason)` out of that UI call. `game/flow.py` catches `TimeUp` anywhere in a day, even mid-fight or mid-menu: `"midnight"` → `day_reset(...)`, `"starved"` → `death()`, then the restart. PlainUI has no live clock. While an ending runs, `state.clock_paused` is True and `advance_minutes` does nothing.
+
 ```python
 class GameUI(ABC):
     # lifecycle
@@ -76,21 +78,32 @@ class GameUI(ABC):
     def notice(self, text: str, button: str = "OK") -> None: ...  # message in the overlay with one button
     def close_menu(self, fade: bool = True) -> None: ...  # fade out whatever overlay box is open (menu, notice, hunt box after hunt_result) so only the art shows
     def rest(self, healed: float) -> None: ...         # right half fades to black, ~2 s, fades back, notice with the heal message
-    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str: ...
-        # kind: "hunt" | "fish". Returns "hit" | "early" | "late". The UI does the timing.
+    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float],
+             sanity_miss: bool = False) -> str: ...
+        # kind: "hunt" | "fish". Returns "hit" | "early" | "late" | "missed". The UI does the timing.
+        # T11: the game rolls the sanity miss before calling (passed positionally). If the player's
+        # timing would be a hit but sanity_miss is True, the UI plays the miss animation and returns
+        # "missed"; the game then calls hunt_result("You...missed?") and the player doesn't eat.
     def hunt_result(self, text: str) -> None: ...      # result text in the hunt box, then Continue
     def combat_begin(self, enemy: str, enemy_hp: float, enemy_max: float,
-                     player_hp: float, player_max: float) -> None: ...  # also freezes the status box (blacked out)
+                     player_hp: float, player_max: float,
+                     enemy_info: dict | None = None) -> None: ...  # also freezes the status box (section 4)
+        # T11: player_max is the player's current HP cap (hp_cap). The game always passes enemy_info
+        # (positionally): {"temperament": str, "attack": float, "armor": float, "heal": float}.
     def combat_choose(self, can_run: bool) -> str: ... # "attack" | "block" | "heal" | "focus" | "run"
-    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None) -> None: ...
+    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None,
+                     info: str | None = None) -> None: ...
         # who: "player" | "enemy"; kind: "damage" | "heal" | "blocked" | "block_on" | "block_off" | "focus_on" | "focus_off"
+        #   T11: | "miss" (who = the target of the missed attack; no damage, no HP change)
+        #        | "temperament" (who="enemy", info= the new temperament; the boss's phase changes)
+        # For who="enemy", focus_on's amount is the enemy's total stacked focus (T11).
         # hp: new HP after the event. Returns after the animation (~0.5 s).
     def combat_end(self, result: str, message: str = "") -> None: ...
         # result: "win" | "fled" | "lose". win/fled: clear the box, show the message, then fade the box out.
         # lose: no message (the game calls death() next). Always unfreezes the status box, which then flashes the changes.
     def death(self) -> None: ...                       # right half fades to black, holds, then returns; used for EVERY death (starvation too)
     def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None: ...
-        # T9: the hour-24 restart only (deaths still use death()). The game always calls
+        # T9: the midnight (12:00 AM) restart only (deaths still use death()). The game always calls
         # day_reset("12:00 AM", "6:00 AM", date): date is "3/14/22", or None on the first loop of a
         # playthrough (no earlier death or restart), because the restart passage that follows
         # reveals the date. NOT abstract: the GameUI default calls self.death().
@@ -108,21 +121,27 @@ class GameUI(ABC):
 
 ```python
 {
-  "hp": float, "max_hp": 20, "hunger": int, "insanity": int,
+  "hp": float, "max_hp": 20, "hp_cap": int, "cap_reason": str | None, "hunger": int, "sanity": int,
   "attack": float, "armor": int, "weapon": str | None, "armor_name": str | None,
   "items": tuple[str, ...],
   "materials": {"sticks": int, "stone": int, "vines": int, "turtle_shell": int},
-  "watch": str, "day": int,
-  "health_word": str, "hunger_word": str, "insanity_word": str,
+  "watch": str, "minutes": int, "day": int,
+  "health_word": str, "hunger_word": str, "sanity_word": str,
 }
 ```
 
+T11 replaced `insanity` / `insanity_word` with `sanity` / `sanity_word` and added:
+- `hp_cap`: the current HP maximum (20; 17 while Hungry; 14 while Starving). `max_hp` stays 20.
+- `cap_reason`: `"Hungry"`, `"Starving"` or None (when the cap is 20).
+- `minutes`: game minutes since 6:00 AM (0 to 1080). `watch` shows minutes, e.g. `"7:23 AM"`.
+- `hunger_word`: Full / Satiated / Hungry / Starving. `sanity_word`: Sane / Fraying / Unstable / Fractured / Gone (`GameState.sanity_level()` gives the same word; T12's blotches use it).
+
 When a value changes, its cell flashes for 1.2 s (0.8 s before T8), then goes back to normal:
-- GOOD (green) when hp, attack, armor or a material count goes up, or when hunger or insanity goes down.
-- BAD (red) when hp, attack, armor or a material count goes down, or when hunger or insanity goes up.
-- Each word cell flashes with its number (health_word follows hp, and so on).
+- GOOD (green) when hp, hp_cap, attack, armor, sanity or a material count goes up, or when hunger goes down.
+- BAD (red) when hp, hp_cap, attack, armor, sanity or a material count goes down, or when hunger goes up.
+- Each word cell flashes with its number (health_word follows hp, sanity_word follows sanity, and so on).
 - The Inventory button flashes green if any item was gained, otherwise red if any was lost. It does the same for weapon and armor changes, matching the attack/armor direction.
-- watch and day are neutral and never flash.
+- watch, minutes, day and cap_reason are neutral and never flash.
 
 While combat is running, the status box is frozen: it stops diffing and, since T10, shows the "Combat stats" panel instead of an empty black box (section 7). `combat_end` unfreezes it and diffs against the snapshot from before the fight, so the changes flash once.
 
@@ -286,15 +305,25 @@ def ground_style(scene: str | None, water: bool = False, char: str = "─") -> t
 
 - `AUTO_SPEED = 0.62`
 - `HUNT_WINDOW = (0.25, 0.75)` seconds after the animal appears
-- Insanity ending: 100 lines of "You don't know". The delay starts at 3.0 s and is multiplied by 0.9 after each line, with a floor of 0.05 s. Uses `timed_line`.
+- Insanity ending (when sanity reaches 0, T11): 100 lines of "You don't know". The delay starts at 3.0 s and is multiplied by 0.9 after each line, with a floor of 0.05 s. Uses `timed_line`.
 - Action menu options: "Rest", "Hunt", "Manage resources". "Status" is no longer an action. Hunt is disabled with the reason "You need a spear or a bow" when appropriate.
 - Combat buttons: Attack, Block, Heal, Focus as a 2×2 grid, plus a small Run button below. Run is disabled with "You can't run from this fight" when `can_run` is False.
 - Auto timing (T9): `game.state.auto_wait(text: str, delay: float) -> float` is how long auto mode waits after a story line:
   `min(8.0, max(0.9 + 0.045 * len(visible_text), delay * AUTO_SPEED))`, where `visible_text` is `text` without escape codes (`game.state.strip_escapes`). The second term keeps the authored dramatic pauses. Manual mode doesn't use it; `dots()` and `timed_line()` don't either.
-- Combat numbers (T9): `game.mechanics.combat_stats(state) -> dict` gives `{"attack", "block", "heal", "focus", "armor"}` as floats plus `"gear"`: a list of `{"slot", "name", "effect"}` for Weapon (always there; `"None"`, `"0.5 attack"` without a weapon), Armor and Shield (only when you have them), e.g. `{"slot": "Weapon", "name": "Magic Spear", "effect": "8 attack, +5 focus"}`. `fight()` reads its numbers from it, so the two always agree. It never changes the state.
+- Combat numbers (T9): `game.mechanics.combat_stats(state) -> dict` gives `{"attack", "block", "heal", "focus", "armor"}` as floats (T11: with the Starving penalties in them, never below 0) plus `"penalty"` (T11: `"Starving"` or None) and `"gear"`: a list of `{"slot", "name", "effect"}` for Weapon (always there; `"None"`, `"0.5 attack"` without a weapon), Armor and Shield (only when you have them), e.g. `{"slot": "Weapon", "name": "Magic Spear", "effect": "8 attack, +5 focus"}`. `fight()` reads its numbers from it (every turn, since T11, as hunger can change mid-fight), so the two always agree. The gear entries keep the gear's own numbers. It never changes the state.
 - `COMBAT_HELP` (T9) holds format templates (`"Attack - deal damage [{attack}]"`, …, `"Focus - increase damage for one turn [+{focus}]"`, and `"Run - try to escape the battle"` without a number; wording from T9c). Fill them with `game.mechanics.format_combat_help(stats) -> dict[str, str]`, which shows numbers without a trailing ".0".
 - Ending gap (T9): after an ending's ASCII banner the game calls `ui.banner("\n" * 8)` before the next text. Banners are drawn exactly as written.
 - Endings (T9b): every ending calls `ending_mode(True)` first, before its first line, and calls no `set_scene` during the ending: no art in any ending.
 - Hospital scene (T9): `art.scenes.SCENES` has a 10th key, `hospital` (a hospital room: empty bed with blankets, window, IV stand, heart monitor, door; no people), kept but unused by the game for now (T9b). Same size limits as the other scenes. `tools/compose_art.py` draws every scene; `--check` compares with `art/scenes.py`, `--write` regenerates the scene data and keeps the ground section.
-- Hour-24 restart (T9): `flow` calls `ui.day_reset("12:00 AM", "6:00 AM", date)` instead of `death()` (section 3); starvation and every other death still call `death()`.
+- Midnight restart (T9; T11: at minute 1080, from any source): `flow` calls `ui.day_reset("12:00 AM", "6:00 AM", date)` instead of `death()` (section 3); starvation and every other death still call `death()`.
 - Raft memory (T9): dying at the unfamiliar beach because the raft can't be built (Event 6a: no Stone Ax, or too few vines) sets `state.raft_death`. The next restart passage (which ends with `dots()`) is followed by five `story(..., 3)` lines (`game.story.RAFT_MEMORY`) and another `dots()`, then Event 1; the flag is cleared. If the Insanity ending comes instead of that restart, the flag is cleared without playing.
+- Time (T11, `game/state.py`): the day runs from 6:00 AM (minute 0) to 12:00 AM (`DAY_MINUTES = 1080`). `GameState.advance_minutes(n) -> str | None` adds minutes and the hunger that comes with them (+1 per `MINUTES_PER_HUNGER = 120`, leftover minutes carried in `hunger_minutes`, so time adds up across sources); it returns `"starved"` when hunger reaches 20 (this wins if both happen at once), `"midnight"` at minute 1080, otherwise None. Every source of time uses it: story time, running, rest and TerminalUI's live clock. `game.mechanics.pass_time(state, minutes, doubled_when_starving=False)` raises `TimeUp` for the game's own sources.
+- Story time (T11): every former `timeKeeping` call, and the Event 6b forest detour, is `story_time(state)`: +1 hour, placed once the last story line of its sequence has finished (time is frozen while story text is read). The tribe knockout is `knockout_time(state)`: +3 hours. Starving doubles story jumps and running, never the knockout or rest.
+- Hunger (T11): 0–4 Full, 5–9 Satiated, 10–14 Hungry, 15–19 Starving, 20 death (starvation, at any moment). Every day starts at hunger 12 (`HUNGER_START`), so at 17/17 HP. HP cap (`hp_cap`): 20, 17 while Hungry, 14 while Starving; when it drops, HP above it drops at once (`add_hunger`); eating (`eat`) raises it but doesn't heal. All healing stops at the current cap. Starving also takes 1 off attack and 1 off the combat heal (`combat_stats`). Hunting and fishing lower hunger as before.
+- Running from a fight (T11): +1 hunger and +30 minutes (+60 if Starving when you run), after `combat_end("fled", ...)`; it can end the day.
+- Rest (T11): heals to the current HP cap, +1 sanity (max 20), then +1 hour (never doubled). The message is still `rest_message(healed)` with the real amount.
+- Sanity (T11, replaces insanity): starts at 20 (`SANITY_MAX`). −4 for each death (combat, story deaths, starvation; `DEATH_SANITY_COST`), −3 for the midnight reset (`RESET_SANITY_COST`), taken by `flow` before the next day. At 0 or below the Insanity ending plays instead of the restart. After Continue at any ending, sanity goes back to 20 and then the cost of the restart that follows applies: for the Insanity ending, the cost of the death or reset that led to it; after Escape or New Beginnings, a death's cost (4), as the old version added 4 insanity on that restart. Levels: 16–20 Sane, 11–15 Fraying, 6–10 Unstable, 1–5 Fractured, 0 Gone.
+- Sanity misses (T11): the player's combat attacks miss with probability 1/8 when Fraying, 1/4 when Unstable, 1/2 when Fractured (Gone counts as Fractured), rolled with the game's `random` only when the chance isn't 0. A miss does no damage and still spends the focus: `ui.log("You...missed?")`, then `combat_event("enemy", "miss")`. Hunting rolls the same chance into `sanity_miss` (section 3).
+- Glitch lines (T11, `game.mechanics.glitch_line`): only lines the story sends through `ui.story` (story.py, via `story.tell`), never prompts, choices, menus, combat messages, ending text or banners. Unstable: one line in every 20–30 story lines, with 30–50% of its non-space characters replaced; Fractured: one in every 10–20, 40–70%. Replacements are single-width ASCII from `#%&@$?!/\|*=~^`; spaces and escape codes (italics) are kept, so the line wraps as before. The counter (`glitch_count`, `glitch_gap`) lives on the state, and each next gap is picked at random.
+- Enemy temperaments (T11): each normal enemy rolls one at the start of a fight, 20% each: Aggressive (attack 40%, the other three 20% each), Defensive (block 40%), Serene (heal 40%), Strong Willed (focus 40%), Erratic (25% each). Every enemy turn drops the options it can't use (no block for fox, wolf, cougar, bear; no heal for fox, wolf, tribesman, nor at full HP; no focus for the fox, nor for the boss at its focus cap), spreading the dropped weight equally over the rest (`enemy_weights`), then rolls once (`roll_enemy_action`). Cougar now heals 1; the wolf has attack 2 and focus +1.
+- Guardian Beast (T11): no rolled temperament; by its current HP: at least 70% Strong Willed, 40–69% Defensive, 20–39% Aggressive, below 20% Serene. When the phase changes (after the player's hit or the boss's heal), `combat_event("enemy", "temperament", info=...)`. Its stacked focus is capped at +16 (`BOSS_FOCUS_CAP`), so its hardest hit is 24 raw: a 20-HP player with the Magic Tunic (5 armor) who blocks without a Shield (2) survives it on 3 HP.

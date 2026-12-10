@@ -10,6 +10,11 @@ Before each key the test waits until the game is idle (no output for a moment;
 idle screens send nothing) and the expected text is on its emulated screen.
 
 Each run must exit with code 0, print no "Traceback" and leave the terminal restored.
+
+T11: the keystrokes are regenerated from the new rules on every run (plan() plays the
+seed on ScriptedUI first). FI_TEST_FAST=1 keeps TerminalUI's live clock off, so game
+time only moves with the story, exactly as on ScriptedUI, and the run stays
+deterministic. The seeds are chosen so the routes stay Sane (no sanity misses).
 """
 
 from __future__ import annotations
@@ -126,6 +131,20 @@ class Route(ScriptedUI):
         super().start(state)
         self.state = state
 
+    # T11: the enemy's stacked focus, so the policy can block the boss's big hits
+    enemy_focus = 0
+
+    def combat_begin(self, *args):
+        self.enemy_focus = 0
+        return super().combat_begin(*args)
+
+    def combat_event(self, who, kind, amount=0, hp=None, info=None):
+        if who == "enemy" and kind == "focus_on":
+            self.enemy_focus = amount
+        elif who == "enemy" and kind == "focus_off":
+            self.enemy_focus = 0
+        return super().combat_event(who, kind, amount, hp, info)
+
     # what to aim for with resources
     def _wants(self):
         st = self.state
@@ -151,14 +170,22 @@ class Route(ScriptedUI):
     def _next_answer(self, kind, prompt, options, disabled):
         st = self.state
         if kind == "combat":
+            if self.enemy_focus >= 10:
+                return "Block"
             return "Heal" if st.hp <= 9 else "Attack"
         if kind == "hunt":
             return "hit"
         if kind == "menu":
             crafts, need = self._wants()
             if options == list(mechanics.ACTIONS):
+                # T11: on the long new_beginnings route, eat before Starving
+                if (self.ending == "new_beginnings" and st.hunger >= 13 and st.hp > 12
+                        and "Hunt" not in disabled):
+                    return "Hunt"
                 lacking = any(st.materials[k] < v for k, v in need.items())
                 return "Manage resources" if crafts or lacking else "Rest"
+            if options == ["Hunt", "Fish"]:
+                return next(o for o in options if o not in disabled)
             if options == ["Collect resources", "Craft"]:
                 return "Craft" if self._craftable(crafts) and "Craft" not in disabled else "Collect resources"
             if options == ["Sticks", "Stone", "Vines"]:
@@ -355,7 +382,7 @@ class TestSmoke(unittest.TestCase):
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_new_beginnings_ending(self):
-        game = self.play(4, "new_beginnings")
+        game = self.play(10, "new_beginnings")     # T11: a seed whose route beats the new boss
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_die_once(self):

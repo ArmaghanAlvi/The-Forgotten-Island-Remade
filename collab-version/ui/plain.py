@@ -115,9 +115,11 @@ class PlainUI(GameUI):
         snap = self.state.snapshot()
         materials = ", ".join(f"{name.replace('_', ' ')} {count}"
                               for name, count in snap["materials"].items() if count) or "none"
+        cap = f" [{snap['cap_reason']}]" if snap["cap_reason"] else ""
         self._print("-" * 60)
-        self._print(f"Health: {snap['health_word']} ({fmt(snap['hp'])}/{snap['max_hp']} HP)   "
-                    f"Hunger: {snap['hunger_word']}   Insanity: {snap['insanity_word']}")
+        self._print(f"Health: {snap['health_word']} (HP {fmt(snap['hp'])}/{snap['hp_cap']}){cap}   "
+                    f"Hunger: {snap['hunger_word']} ({snap['hunger']})   "
+                    f"Sanity: {snap['sanity_word']} ({snap['sanity']})")
         self._print(f"Attack: {fmt(snap['attack'])}   Armor: {snap['armor']}   "
                     f"Watch: {snap['watch']}   Day {snap['day']}")
         self._print(f"Weapon: {snap['weapon']}   Armor: {snap['armor_name']}   "
@@ -215,7 +217,8 @@ class PlainUI(GameUI):
         self._sleep(2)
         self._print(mechanics.rest_message(healed))
 
-    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float]) -> str:
+    def hunt(self, kind: str, animal: str, delay: float, window: tuple[float, float],
+             sanity_miss: bool = False) -> str:
         intro = mechanics.hunt_intro(kind, animal)
         self._print(intro[0])
         self._print(intro[1])
@@ -230,14 +233,24 @@ class PlainUI(GameUI):
             return "early"
         if reaction > window[1]:
             return "late"
-        return "hit"
+        return "missed" if sanity_miss else "hit"
 
     def hunt_result(self, text: str) -> None:
         self._print(text)
 
     def combat_begin(self, enemy: str, enemy_hp: float, enemy_max: float,
-                     player_hp: float, player_max: float) -> None:
+                     player_hp: float, player_max: float, enemy_info: dict | None = None) -> None:
         self.clear_story()
+        if enemy_info:
+            self._print(f"{enemy.capitalize()} ({enemy_info['temperament']}): "
+                        f"HP {fmt(enemy_hp)}/{fmt(enemy_max)}   Attack {fmt(enemy_info['attack'])}   "
+                        f"Armor {fmt(enemy_info['armor'])}   Heal {fmt(enemy_info['heal'])}")
+        if self.state is not None:
+            st = mechanics.combat_stats(self.state)
+            tag = f"   [{st['penalty']}]" if st.get("penalty") else ""
+            self._print(f"You: HP {fmt(player_hp)}/{fmt(player_max)}   Attack {fmt(st['attack'])}   "
+                        f"Block {fmt(st['block'])}   Heal {fmt(st['heal'])}   "
+                        f"Focus +{fmt(st['focus'])}   Armor {fmt(st['armor'])}{tag}")
 
     def combat_choose(self, can_run: bool) -> str:
         disabled = {} if can_run else {"Run": "You can't run from this fight"}
@@ -245,8 +258,12 @@ class PlainUI(GameUI):
         self._print_options(COMBAT_OPTIONS, disabled)
         return self._ask(COMBAT_OPTIONS, disabled).lower()
 
-    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None) -> None:
-        pass
+    def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None,
+                     info: str | None = None) -> None:
+        # The game logs every event already ("You...missed?" too); only the boss's change of
+        # temperament has no line of its own.
+        if kind == "temperament" and info:
+            self._print(f"(The enemy turns {info}.)")
 
     def combat_end(self, result: str, message: str = "") -> None:
         if message:
@@ -256,10 +273,12 @@ class PlainUI(GameUI):
             self.clear_story()
 
     def death(self) -> None:
+        self._overlay_open = False        # the day may end in the middle of a menu (T11)
         self.clear_story()
         self._sleep(3)
 
     def day_reset(self, end_time: str, start_time: str, date_text: str | None) -> None:
+        self._overlay_open = False
         self._print("*the world cracks*")
         self._print(f"{end_time} ... {start_time}")
         if date_text is not None:
@@ -279,7 +298,8 @@ class OutOfAnswers(Exception):
 
 class ScriptedUI(PlainUI):
     """PlainUI for tests. Answers come from `answers`, in order, for every choose, menu,
-    combat_choose and hunt call ("hit" | "early" | "late" for hunt). Each answer is an
+    combat_choose and hunt call ("hit" | "early" | "late" for hunt; a "hit" becomes
+    "missed" when the game passes sanity_miss=True). No live clock runs. Each answer is an
     option's text (case-insensitive) or its number. Nothing sleeps or reads stdin.
 
       output: every line PlainUI would print
@@ -361,10 +381,11 @@ class ScriptedUI(PlainUI):
         options = COMBAT_OPTIONS if can_run else COMBAT_OPTIONS[:4]
         return self._pick("combat", "What do you want to do?", options, None).lower()
 
-    def hunt(self, kind, animal, delay, window):
+    def hunt(self, kind, animal, delay, window, sanity_miss=False):
         for line in mechanics.hunt_intro(kind, animal):
             self._print(line)
-        return self._pick("hunt", f"{kind} {animal}", ["hit", "early", "late"], None)
+        result = self._pick("hunt", f"{kind} {animal}", ["hit", "early", "late"], None)
+        return "missed" if result == "hit" and sanity_miss else result
 
 
 def _recording(name):

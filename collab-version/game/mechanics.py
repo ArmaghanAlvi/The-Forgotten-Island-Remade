@@ -1,4 +1,4 @@
-"""Game rules: time keeping, actions (rest, hunt, resources/crafting) and combat.
+"""Game rules: time, sanity, actions (rest, hunt, resources/crafting) and combat.
 
 Never prints: everything goes through the GameUI passed in.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from game.state import MAX_HP, hunger_word
+from game.state import _ESCAPE, TimeUp, hunger_word
 
 HUNT_WINDOW = (0.25, 0.75)
 
@@ -32,33 +32,107 @@ def fmt(n: float) -> str:
 
 
 # ---------------------------------------------------------------------------------------
-#                                    Time keeping
+#                                        Time (T11)
 # ---------------------------------------------------------------------------------------
-def time_keeping(state) -> None:
-    state.hour += 2
-    if state.hour == 24:
-        return
-
-    state.hunger += 1
-    if state.hunger == 20:
-        return
-
-    if state.hour < 6 or state.hour >= 18:
-        m = "AM"
-    else:
-        m = "PM"
-
-    if state.hour <= 6:
-        state.watch = str(6 + state.hour) + ":00 " + m
-    elif state.hour <= 18:
-        state.watch = str(state.hour - 6) + ":00 " + m
-    else:
-        state.watch = str(state.hour - 18) + ":00 " + m
+STORY_JUMP_MINUTES = 60      # every former timeKeeping() call, and the Event 6b detour
+KNOCKOUT_MINUTES = 180       # the tribe knocks you out (branch 1); never doubled
+RUN_MINUTES = 30             # running from a fight (+1 hunger too)
+REST_MINUTES = 60            # never doubled
 
 
-def out_of_time(state) -> bool:
-    """The check the story makes after time passes: the day ends at hour 24 or hunger 20."""
-    return state.hour >= 24 or state.hunger >= 20
+def pass_time(state, minutes: int, doubled_when_starving: bool = False) -> None:
+    """Advance the clock. Raises TimeUp("midnight" | "starved") when the day ends."""
+    if doubled_when_starving and state.starving():
+        minutes *= 2
+    reason = state.advance_minutes(minutes)
+    if reason:
+        raise TimeUp(reason)
+
+
+def story_time(state) -> None:
+    """A story time jump: +1 hour, +2 while Starving. Called once the sequence's last story
+    line has finished."""
+    pass_time(state, STORY_JUMP_MINUTES, doubled_when_starving=True)
+
+
+def knockout_time(state) -> None:
+    """The tribe's knockout: +3 hours. Not doubled (you're being carried)."""
+    pass_time(state, KNOCKOUT_MINUTES)
+
+
+def run_away_time(state) -> None:
+    """Running from a fight: +1 hunger and +30 minutes (+60 if Starving when you run)."""
+    doubled = state.starving()
+    if state.add_hunger(1):
+        raise TimeUp("starved")
+    pass_time(state, RUN_MINUTES * (2 if doubled else 1))
+
+
+# ---------------------------------------------------------------------------------------
+#                                   Sanity (T11)
+# ---------------------------------------------------------------------------------------
+# The chance that the player's attack or shot misses, by sanity level.
+MISS_CHANCE = {"Sane": 0.0, "Fraying": 1 / 8, "Unstable": 1 / 4, "Fractured": 1 / 2, "Gone": 1 / 2}
+MISS_TEXT = "You...missed?"
+
+
+def miss_chance(state) -> float:
+    return MISS_CHANCE[state.sanity_level()]
+
+
+def roll_miss(state) -> bool:
+    """A sanity miss? Rolls the game's random only when the chance isn't 0, so a Sane
+    player's FI_SEED games play out as before."""
+    chance = miss_chance(state)
+    return chance > 0 and random.random() < chance
+
+
+# Glitch lines: when Unstable, one story line in every 20-30 has 30-50% of its characters
+# replaced; when Fractured, one in every 10-20 with 40-70%.
+GLITCH_GAPS = {"Unstable": (20, 30), "Fractured": (10, 20)}
+GLITCH_SHARE = {"Unstable": (0.30, 0.50), "Fractured": (0.40, 0.70)}
+GLITCH_CHARS = "#%&@$?!/\\|*=~^"
+
+
+def corrupt(text: str, share: float) -> str:
+    """`text` with `share` of its visible non-space characters replaced by GLITCH_CHARS.
+    Escape codes (italics) and spaces are kept, so the line wraps as before."""
+    parts = []
+    pos = 0
+    for m in _ESCAPE.finditer(text):
+        parts.append([text[pos:m.start()], False])
+        parts.append([m.group(), True])
+        pos = m.end()
+    parts.append([text[pos:], False])
+    slots = [(i, j) for i, (seg, esc) in enumerate(parts) if not esc
+             for j, ch in enumerate(seg) if not ch.isspace()]
+    if not slots:
+        return text
+    count = max(1, round(share * len(slots)))
+    chars = [list(seg) for seg, _esc in parts]
+    for k in random.sample(range(len(slots)), count):
+        i, j = slots[k]
+        chars[i][j] = random.choice([c for c in GLITCH_CHARS if c != chars[i][j]])
+    return "".join("".join(c) for c in chars)
+
+
+def glitch_line(state, text: str) -> str:
+    """Count one story line; return it corrupted when its turn comes (Unstable or
+    Fractured only). The gap to the next glitch is picked at random each time."""
+    level = state.sanity_level()
+    if level == "Gone":
+        level = "Fractured"
+    if level not in GLITCH_GAPS:
+        return text
+    if state.glitch_gap == 0 or state.glitch_level != level:
+        state.glitch_gap = random.randint(*GLITCH_GAPS[level])
+        state.glitch_level = level
+    state.glitch_count += 1
+    if state.glitch_count < state.glitch_gap:
+        return text
+    state.glitch_count = 0
+    state.glitch_gap = 0
+    return corrupt(text, random.uniform(*GLITCH_SHARE[level]))
 
 
 # ---------------------------------------------------------------------------------------
@@ -88,14 +162,13 @@ def rest_message(healed: float) -> str:
 
 
 def rest(ui, state) -> None:
-    # Doesn't allow the player to heal to an amount over 20
-    if 0 < state.hp < 11:
-        healed = 10
-    else:
-        healed = MAX_HP - state.hp
+    """Heal to the current HP cap, +1 sanity (max 20), then +1 hour (never doubled)."""
+    healed = max(0, state.hp_cap() - state.hp)
     ui.log("You find a comfortable place to rest, sit down, lean back, and close your eyes.")
     ui.rest(healed)
     state.hp += healed
+    state.change_sanity(1)
+    pass_time(state, REST_MINUTES)
 
 
 # ---- hunting ---------------------------------------------------------------------------
@@ -129,8 +202,12 @@ def hunt(ui, state) -> None:
 
     # The delay before the player needs to react
     delay = random.randint(1, 10)
-    result = ui.hunt(kind, animal, delay, HUNT_WINDOW)
+    sanity_miss = roll_miss(state)        # rolled here; the UI shows it on a would-be hit
+    result = ui.hunt(kind, animal, delay, HUNT_WINDOW, sanity_miss)
 
+    if result == "missed":
+        ui.hunt_result(MISS_TEXT)          # no food
+        return
     if result == "late":
         lines = ["You missed!", "The " + animal + " got away."]
     elif result == "early":
@@ -138,24 +215,22 @@ def hunt(ui, state) -> None:
                  "The " + animal + " got away."]
     else:
         lines = ["You hit the " + animal + "!", "You ate the " + animal + " and eased your hunger."]
+        # Eating lowers hunger (never below 0): the HP cap goes up, but it doesn't heal
         if animal == "deer":
-            state.hunger -= 3
+            state.eat(3)
         elif animal == "rabbit":
-            state.hunger -= 1
+            state.eat(1)
         elif animal == "duck":
-            state.hunger -= 2
+            state.eat(2)
         elif animal == "boar":
-            state.hunger -= 4
+            state.eat(4)
         elif animal == "fish":
-            state.hunger -= random.randint(1, 3)
+            state.eat(random.randint(1, 3))
         else:
             r = random.randint(2, 4)
             lines.append("You also found " + str(r) + " turtleshell shards.")
-            state.hunger -= 2
+            state.eat(2)
             state.materials["turtle_shell"] += r
-        # Makes sure that hunger can't be less than 0
-        if state.hunger < 0:
-            state.hunger = 0
         lines.append("You are: " + hunger_word(state.hunger))
 
     ui.hunt_result("\n".join(lines))
@@ -291,8 +366,8 @@ class Enemy:
 ENEMIES = {
     "": Enemy(0, 0),
     "fox": Enemy(5, 1),
-    "wolf": Enemy(7, 1.5, focus=0.5),
-    "cougar": Enemy(12, 2, focus=1),
+    "wolf": Enemy(7, 2, focus=1),                # T11: attack 2, focus +1
+    "cougar": Enemy(12, 2, heal=1, focus=1),     # T11: heal 1, so it can heal
     "bear": Enemy(16, 4, heal=1, focus=1),
     "tribesman": Enemy(15, 6, armor=2, block=1, focus=1),
     "goblin": Enemy(10, 2, armor=1, block=1, heal=1, focus=1),
@@ -306,10 +381,80 @@ ENEMY_BY_ROLL = {1: "fox", 2: "wolf", 3: "cougar", 4: "bear", 5: "tribesman", 6:
                  7: "zombie", 8: "beast", 9: "armored zombie", 10: "armored beast",
                  11: "Guardian Beast"}
 
+BOSS = "Guardian Beast"
 CANT_BLOCK = ("fox", "wolf", "cougar", "bear")
-CANT_HEAL = ("fox", "wolf", "cougar", "tribesman")
-CANT_RUN = ("tribesman", "Guardian Beast")
+CANT_HEAL = ("fox", "wolf", "tribesman")
+CANT_FOCUS = ("fox",)
+CANT_RUN = ("tribesman", BOSS)
 DROP_ENEMIES = ("goblin", "armored zombie", "armored beast")
+ENEMY_BLOCK = 2               # what an enemy's Block action adds (as in 2022)
+
+# ---- enemy temperaments (T11) ---------------------------------------------------------
+ENEMY_ACTIONS = ("attack", "block", "heal", "focus")
+TEMPERAMENTS = ("Aggressive", "Defensive", "Serene", "Strong Willed", "Erratic")
+TEMPERAMENT_FAVORS = {"Aggressive": "attack", "Defensive": "block", "Serene": "heal",
+                      "Strong Willed": "focus"}           # Erratic favors nothing
+FAVORED_WEIGHT = 0.4
+OTHER_WEIGHT = 0.2
+# The Guardian Beast's temperament follows its HP (share of max): at least 70% Strong
+# Willed, 40-69% Defensive, 20-39% Aggressive, below 20% Serene.
+BOSS_PHASES = ((0.70, "Strong Willed"), (0.40, "Defensive"), (0.20, "Aggressive"), (0.0, "Serene"))
+BOSS_FOCUS_CAP = 16           # its stacked focus never passes +16: its hardest hit is 24 raw
+
+
+def temperament_weights(temperament: str) -> dict[str, float]:
+    """The base weights: the favored action 40%, the other three 20% each; Erratic 25% each."""
+    favored = TEMPERAMENT_FAVORS.get(temperament)
+    if favored is None:
+        return {a: 1 / len(ENEMY_ACTIONS) for a in ENEMY_ACTIONS}
+    return {a: FAVORED_WEIGHT if a == favored else OTHER_WEIGHT for a in ENEMY_ACTIONS}
+
+
+def focus_cap(name: str) -> float | None:
+    return BOSS_FOCUS_CAP if name == BOSS else None
+
+
+def enemy_can(name: str, action: str, e_hp: float, e_max: float, e_focus: float = 0) -> bool:
+    """Can this enemy use this action now? No block, heal or focus for the enemies that
+    can't, no heal at full HP, and no focus once the boss's focus is at its cap."""
+    if action == "block":
+        return name not in CANT_BLOCK
+    if action == "heal":
+        return name not in CANT_HEAL and e_hp < e_max
+    if action == "focus":
+        cap = focus_cap(name)
+        return name not in CANT_FOCUS and (cap is None or e_focus < cap)
+    return True
+
+
+def enemy_weights(name: str, temperament: str, e_hp: float, e_max: float,
+                  e_focus: float = 0) -> dict[str, float]:
+    """This turn's weights: the temperament's, minus the actions the enemy can't use now,
+    whose weight is spread equally over the rest (so the favored action, while usable,
+    keeps the highest weight)."""
+    base = temperament_weights(temperament)
+    usable = [a for a in ENEMY_ACTIONS if enemy_can(name, a, e_hp, e_max, e_focus)]
+    dropped = sum(w for a, w in base.items() if a not in usable)
+    return {a: base[a] + dropped / len(usable) for a in usable}
+
+
+def roll_enemy_action(weights: dict[str, float]) -> str:
+    """One weighted roll of the game's random."""
+    r = random.random() * sum(weights.values())
+    action = None
+    for action, weight in weights.items():
+        r -= weight
+        if r < 0:
+            return action
+    return action
+
+
+def boss_temperament(e_hp: float, e_max: float) -> str:
+    share = e_hp / e_max if e_max else 0
+    for limit, temperament in BOSS_PHASES:
+        if share >= limit:
+            return temperament
+    return BOSS_PHASES[-1][1]
 
 
 def pick_enemy(setting: str) -> str:
@@ -339,11 +484,15 @@ TUNIC_HEAL = 5            # heal with the Magic Tunic
 BASE_FOCUS = 2
 SPEAR_FOCUS = 3           # extra focus with the Magic Spear
 NO_WEAPON_ATTACK = 0.5
+STARVING_ATTACK = 1       # T11: Starving takes 1 off attack...
+STARVING_HEAL = 1         # ...and 1 off the combat heal
 
 
 def combat_stats(state) -> dict:
     """The player's combat numbers and gear, by the same rules fight() uses (fight() reads
-    its numbers from here). Never changes the state."""
+    its numbers from here). The Starving penalties are in the numbers (never below 0),
+    and "penalty" is "Starving" or None. The gear entries keep the gear's own numbers.
+    Never changes the state."""
     attack = float(state.weapon_dmg) if state.weapon is not None else NO_WEAPON_ATTACK
     has_shield = "Shield" in state.inventory
     block = BASE_BLOCK + (SHIELD_BLOCK if has_shield else 0)
@@ -366,25 +515,38 @@ def combat_stats(state) -> dict:
     if has_shield:
         gear.append({"slot": "Shield", "name": "Shield", "effect": "+" + fmt(SHIELD_BLOCK) + " block"})
 
+    penalty = "Starving" if state.starving() else None
+    if penalty:
+        attack = max(0.0, attack - STARVING_ATTACK)
+        heal = max(0, heal - STARVING_HEAL)
+
     return {"attack": float(attack), "block": float(block), "heal": float(heal),
-            "focus": float(focus), "armor": armor, "gear": gear}
+            "focus": float(focus), "armor": armor, "gear": gear, "penalty": penalty}
 
 
 def format_combat_help(stats: dict) -> dict[str, str]:
     """COMBAT_HELP filled in with the numbers from combat_stats(), without a trailing ".0"."""
-    numbers = {k: fmt(v) for k, v in stats.items() if isinstance(v, (int, float))}
+    numbers = {k: fmt(v) for k, v in stats.items()
+               if isinstance(v, (int, float)) and not isinstance(v, bool)}
     return {action: text.format(**numbers) for action, text in COMBAT_HELP.items()}
 
 
+def enemy_info(name: str, temperament: str) -> dict:
+    """What combat_begin shows about the enemy (UI_CONTRACT.md section 3)."""
+    enemy = ENEMIES[name]
+    return {"temperament": temperament, "attack": float(enemy.atk),
+            "armor": float(enemy.armor), "heal": float(enemy.heal)}
+
+
 def fight(ui, state, name: str) -> str:
-    """Returns "win" | "fled" | "lose". A loss adds 1 to state.death_count."""
+    """Returns "win" | "fled" | "lose". A loss adds 1 to state.death_count.
+    Running may raise TimeUp (the time and hunger it costs can end the day)."""
     enemy = ENEMIES[name]
     if state.weapon is None:
         state.weapon_dmg = NO_WEAPON_ATTACK
-    stats = combat_stats(state)      # the same numbers the combat view shows
+    boss = name == BOSS
 
     block = 0
-    heal = stats["heal"]
     focus = 0
 
     e_hp = enemy.hp
@@ -395,11 +557,20 @@ def fight(ui, state, name: str) -> str:
     e_heal = enemy.heal
     e_focus_amount = enemy.focus
     e_focus = 0
+    temperament = boss_temperament(e_hp, e_max) if boss else random.choice(TEMPERAMENTS)
 
-    initial_hp = MAX_HP
     r_run = random.randint(1, 3)
 
-    ui.combat_begin(name, e_hp, e_max, state.hp, initial_hp)
+    def new_phase(hp: float) -> None:
+        """The boss's temperament follows its HP: tell the UI when it changes."""
+        nonlocal temperament
+        if boss and hp > 0:
+            now = boss_temperament(hp, e_max)
+            if now != temperament:
+                temperament = now
+                ui.combat_event("enemy", "temperament", info=now)
+
+    ui.combat_begin(name, e_hp, e_max, state.hp, state.hp_cap(), enemy_info(name, temperament))
     if e_block:
         ui.combat_event("enemy", "block_on", e_block)
     ui.log("You encountered a(n) " + name + "!")
@@ -414,25 +585,30 @@ def fight(ui, state, name: str) -> str:
             block = 0
 
             choice = ui.combat_choose(name not in CANT_RUN)
+            stats = combat_stats(state)      # read every turn: hunger can change mid-fight
 
             if choice == "attack":
-                dmg = stats["attack"] + focus
-                stopped = e_block + e_armor
-                store_e_hp = e_hp
-                e_hp -= dmg - stopped
-                if e_hp <= 0:
-                    e_hp = 0
-
-                if stopped == 0:
-                    ui.log(f"You attacked the {name}. The {name} has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
-                    ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
-                elif stopped < dmg:
-                    ui.log(f"You attacked the {name}. The {name} blocked {fmt(stopped)} damage, and has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
-                    ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
+                if roll_miss(state):
+                    ui.log(MISS_TEXT)
+                    ui.combat_event("enemy", "miss")
                 else:
-                    ui.log(f"The {name} blocked your attack")
-                    e_hp = store_e_hp
-                    ui.combat_event("enemy", "blocked", 0, e_hp)
+                    dmg = stats["attack"] + focus
+                    stopped = e_block + e_armor
+                    store_e_hp = e_hp
+                    e_hp -= dmg - stopped
+                    if e_hp <= 0:
+                        e_hp = 0
+
+                    if stopped == 0:
+                        ui.log(f"You attacked the {name}. The {name} has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
+                        ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
+                    elif stopped < dmg:
+                        ui.log(f"You attacked the {name}. The {name} blocked {fmt(stopped)} damage, and has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
+                        ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
+                    else:
+                        ui.log(f"The {name} blocked your attack")
+                        e_hp = store_e_hp
+                        ui.combat_event("enemy", "blocked", 0, e_hp)
 
                 if focus:
                     focus = 0
@@ -441,16 +617,16 @@ def fight(ui, state, name: str) -> str:
                 if e_hp <= 0:
                     _win(ui, state, name)
                     return "win"
+                new_phase(e_hp)
                 break
 
             elif choice == "heal":
                 before = state.hp
-                state.hp += heal
-                # Makes it so that hp can't be more than the initial hp
-                if state.hp > initial_hp:
-                    state.hp = initial_hp
+                cap = state.hp_cap()
+                # Healing stops at the current HP cap
+                state.hp = max(before, min(cap, state.hp + stats["heal"]))
                 print_heal = state.hp - before      # the HP actually healed (T9)
-                ui.log(f"You take a moment to catch your breath. You recovered {fmt(print_heal)} hp and have {fmt(state.hp)}/{initial_hp} hp.")
+                ui.log(f"You take a moment to catch your breath. You recovered {fmt(print_heal)} hp and have {fmt(state.hp)}/{cap} hp.")
                 ui.combat_event("player", "heal", state.hp - before, state.hp)
                 break
 
@@ -473,6 +649,7 @@ def fight(ui, state, name: str) -> str:
                     continue
                 ui.combat_end("fled", "You turn around and run until you can't hear anything following you.\n"
                                       f"You look around and can no longer see the {name}. You got away safely.")
+                run_away_time(state)         # +1 hunger, +30 min (+60 Starving): may end the day
                 return "fled"
 
         # ---- enemy's turn ----
@@ -481,71 +658,60 @@ def fight(ui, state, name: str) -> str:
             ui.combat_event("enemy", "block_off")
         e_block = 0
 
-        while True:
-            e_choice = random.randint(1, 4)
+        e_choice = roll_enemy_action(enemy_weights(name, temperament, e_hp, e_max, e_focus))
 
-            if e_choice == 1:
-                atk = e_atk + e_focus
-                stopped = block + stats["armor"]
-                store_hp = state.hp
-                state.hp -= atk - stopped
-                if state.hp <= 0:
-                    state.hp = 0
+        if e_choice == "attack":
+            armor = combat_stats(state)["armor"]
+            cap = state.hp_cap()
+            atk = e_atk + e_focus
+            stopped = block + armor
+            store_hp = state.hp
+            state.hp -= atk - stopped
+            if state.hp <= 0:
+                state.hp = 0
 
-                if block == 0 and stats["armor"] == 0:
-                    ui.log(f"The {name} attacked you. You have {fmt(state.hp)}/{initial_hp} hp remaining.")
-                    ui.combat_event("player", "damage", store_hp - state.hp, state.hp)
-                elif stopped < atk:
-                    ui.log(f"The {name} attacked you. You blocked {fmt(stopped)} damage and have {fmt(state.hp)}/{initial_hp} hp remaining.")
-                    ui.combat_event("player", "damage", store_hp - state.hp, state.hp)
-                else:
-                    ui.log(f"You blocked the {name}'s attack.")
-                    state.hp = store_hp
-                    ui.combat_event("player", "blocked", 0, state.hp)
-
-                # Makes you lose if your hp is less than or equal to 0
-                if state.hp <= 0:
-                    ui.log(f"You lost to the {name}.")
-                    ui.combat_end("lose")
-                    state.death_count += 1
-                    return "lose"
-
-                if e_focus:
-                    e_focus = 0
-                    ui.combat_event("enemy", "focus_off")
-                break
-
-            elif e_choice == 2:
-                # If an enemy can't heal, it chooses another action
-                if name in CANT_HEAL or e_hp == e_max:
-                    continue
-                before = e_hp
-                e_hp += e_heal
-                print_e_heal = e_heal
-                if e_hp > e_max:
-                    print_e_heal = e_hp - e_max
-                    e_hp = e_max
-                ui.log(f"The {name} recovered {fmt(print_e_heal)} hp and has {fmt(e_hp)}/{fmt(e_max)} hp.")
-                ui.combat_event("enemy", "heal", e_hp - before, e_hp)
-                break
-
-            elif e_choice == 3:
-                # If an enemy can't block, it chooses another action
-                if name in CANT_BLOCK:
-                    continue
-                e_block += 2
-                ui.log(f"The {name} prepared to defend.")
-                ui.combat_event("enemy", "block_on", e_block)
-                break
-
+            if block == 0 and armor == 0:
+                ui.log(f"The {name} attacked you. You have {fmt(state.hp)}/{cap} hp remaining.")
+                ui.combat_event("player", "damage", store_hp - state.hp, state.hp)
+            elif stopped < atk:
+                ui.log(f"The {name} attacked you. You blocked {fmt(stopped)} damage and have {fmt(state.hp)}/{cap} hp remaining.")
+                ui.combat_event("player", "damage", store_hp - state.hp, state.hp)
             else:
-                # If an enemy can't focus, it chooses another action; this only applies to fox
-                if name == "fox":
-                    continue
-                e_focus += e_focus_amount
-                ui.log(f"The {name} focused its senses and gained +{fmt(e_focus_amount)} attack for one turn.")
-                ui.combat_event("enemy", "focus_on", e_focus_amount)
-                break
+                ui.log(f"You blocked the {name}'s attack.")
+                state.hp = store_hp
+                ui.combat_event("player", "blocked", 0, state.hp)
+
+            # Makes you lose if your hp is less than or equal to 0
+            if state.hp <= 0:
+                ui.log(f"You lost to the {name}.")
+                ui.combat_end("lose")
+                state.death_count += 1
+                return "lose"
+
+            if e_focus:
+                e_focus = 0
+                ui.combat_event("enemy", "focus_off")
+
+        elif e_choice == "heal":
+            before = e_hp
+            e_hp = min(e_max, e_hp + e_heal)
+            ui.log(f"The {name} recovered {fmt(e_hp - before)} hp and has {fmt(e_hp)}/{fmt(e_max)} hp.")
+            ui.combat_event("enemy", "heal", e_hp - before, e_hp)
+            new_phase(e_hp)
+
+        elif e_choice == "block":
+            e_block += ENEMY_BLOCK
+            ui.log(f"The {name} prepared to defend.")
+            ui.combat_event("enemy", "block_on", e_block)
+
+        else:
+            gained = e_focus_amount
+            cap = focus_cap(name)
+            if cap is not None:
+                gained = min(gained, cap - e_focus)
+            e_focus += gained
+            ui.log(f"The {name} focused its senses and gained +{fmt(gained)} attack for one turn.")
+            ui.combat_event("enemy", "focus_on", e_focus)     # the total stacked focus
 
 
 def _win(ui, state, name: str) -> None:

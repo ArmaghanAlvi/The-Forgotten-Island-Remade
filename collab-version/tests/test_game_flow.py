@@ -22,6 +22,18 @@ class RoutePlayer(ScriptedUI):
         self.limit = limit
         self.asked = 0
         self.focused = False
+        self.enemy_focus = 0      # the enemy's stacked focus, from combat events
+
+    def combat_event(self, who, kind, amount=0, hp=None, info=None):
+        if who == "enemy" and kind == "focus_on":
+            self.enemy_focus = amount
+        elif who == "enemy" and kind == "focus_off":
+            self.enemy_focus = 0
+        return super().combat_event(who, kind, amount, hp, info)
+
+    def combat_begin(self, *args):
+        self.enemy_focus = 0
+        return super().combat_begin(*args)
 
     def _wanted_recipe(self):
         st = self.state
@@ -43,6 +55,9 @@ class RoutePlayer(ScriptedUI):
         if kind == "hunt":
             return "hit"
         if kind == "combat":
+            # T11: block a big stacked hit (the boss focuses up to +16)
+            if self.enemy_focus >= 10:
+                return "block"
             if st.hp <= 8:
                 return "heal"
             if st.weapon == "Magic Spear" and not self.focused:
@@ -51,7 +66,12 @@ class RoutePlayer(ScriptedUI):
             self.focused = False
             return "attack"
         if options == ACTIONS:
-            return "Rest" if st.hp <= 12 else "Manage resources"
+            if st.hp <= 12:
+                return "Rest"
+            # T11: on the long talk route, eat before Starving (the boss needs the HP cap)
+            if self.route == "talk" and "Hunt" not in disabled and st.hunger >= 13:
+                return "Hunt"
+            return "Manage resources"
         if options == ["Collect resources", "Craft"]:
             return "Craft" if "Craft" not in disabled and self._wanted_recipe() else "Collect resources"
         if prompt == "What do you want to craft?":
@@ -112,13 +132,15 @@ class EndingTests(unittest.TestCase):
         self.assertIn(("volcano",), ui.calls_named("set_scene"))
         self.assertIn("You fall asleep immediately, content.", ui.output)
 
-    def test_insanity_ending_after_five_restarts(self):
+    def test_insanity_ending_when_sanity_runs_out(self):
         ui = RoutePlayer("die")
         state = play(ui, 1)
         self.assertEqual(state.endings, {"insanity"})
-        self.assertEqual(state.death_count + state.restarts, 5)
-        self.assertEqual(len(ui.calls_named("death")), 5)
-        self.assertEqual(state.insanity, 20)
+        deaths = len(ui.calls_named("death"))
+        self.assertEqual(state.death_count, deaths)
+        # every death costs 4; every rest gives 1 back (never above 20)
+        self.assertGreaterEqual(deaths, 5)
+        self.assertLessEqual(state.sanity, 0)
         delays = [args[1] for args in ui.calls_named("timed_line") if args[0] == "You don't know"]
         self.assertEqual(delays, endings.insanity_delays())
         self.assertEqual(len(delays), 100)
@@ -126,14 +148,14 @@ class EndingTests(unittest.TestCase):
         self.assertAlmostEqual(delays[1], 2.7)
         self.assertEqual(delays[-1], 0.05)
 
-    def test_continue_after_ending_resets_insanity_and_counts_nothing(self):
+    def test_continue_after_ending_resets_sanity_and_counts_nothing(self):
         seen = []
 
         class Recorder(RoutePlayer):
             def set_scene(inner, scene):
                 if inner.state.endings and not seen:
                     st = inner.state
-                    seen.append((scene, st.insanity, st.death_count, st.restarts, st.day))
+                    seen.append((scene, st.sanity, st.death_count, st.restarts, st.day))
                 return super().set_scene(scene)
 
         ui = Recorder("talk", last="Continue", limit=400)
@@ -141,8 +163,8 @@ class EndingTests(unittest.TestCase):
             play(ui, 2)
         self.assertIn("new_beginnings", ui.state.endings)
         self.assertIn((False,), ui.calls_named("ending_mode"))
-        # first scene change after the ending: a new day at insanity 0 + 4, nothing counted
-        self.assertEqual(seen, [("beach", 4, 0, 0, 1)])
+        # first scene change after the ending: a new day at sanity 20 - 4, nothing counted
+        self.assertEqual(seen, [("beach", 16, 0, 0, 1)])
         brace = ui.calls.index(("story", ("You brace yourself for what's about to happen.", 3)))
         self.assertNotIn("death", [c[0] for c in ui.calls[brace:brace + 5]])
 
@@ -153,38 +175,38 @@ class EndingTests(unittest.TestCase):
             def set_scene(inner, scene):
                 if len(inner.state.endings) == 3 and not seen:
                     st = inner.state
-                    seen.append((scene, st.death_count, st.restarts, st.day, st.insanity,
+                    seen.append((scene, st.death_count, st.restarts, st.day, st.sanity,
                                  st.text_mode, set(st.endings)))
                 return super().set_scene(scene)
 
         state = GameState(text_mode="manual", endings={"escape", "insanity"},
-                          death_count=3, restarts=2, insanity=8)
+                          death_count=3, restarts=2, sanity=17)
         ui = Recorder("talk", last="Play again", limit=400)
         with self.assertRaises(OutOfAnswers):
             play(ui, 2, state)
         self.assertIn("You have unlocked all of the endings!", ui.output)
         # play again: back to the intro with a clean state that keeps the endings
-        self.assertEqual(seen, [("beach", 0, 0, 1, 0, "manual", {"escape", "insanity", "new_beginnings"})])
+        self.assertEqual(seen, [("beach", 0, 0, 1, 20, "manual", {"escape", "insanity", "new_beginnings"})])
         self.assertGreaterEqual(ui.output.count("You seem to be on the beach of an island."), 2)
 
 
 class RestartTests(unittest.TestCase):
     def test_starvation_counts_as_a_death(self):
-        state = GameState(hunger=19)
-        ui = ScriptedUI(["Rest", "Rest", "Rest"])
+        state = GameState(hunger=19)        # two rests (2 hours) bring hunger to 20
+        ui = ScriptedUI(["Rest", "Rest"])
         with self.assertRaises(OutOfAnswers):
             play(ui, 0, state)
         self.assertEqual(state.death_count, 1)
         self.assertEqual(state.restarts, 0)
         self.assertEqual(len(ui.calls_named("death")), 1)
         self.assertEqual(state.day, 2)
-        self.assertEqual(state.hunger, 10)
-        self.assertEqual(state.insanity, 4)
+        self.assertEqual(state.hunger, 12)
+        self.assertEqual(state.sanity, 16)
         self.assertIn("Your eyes fly open and you get up with a startled cry.", ui.output)
 
-    def test_hour_24_restart_increments_restarts(self):
-        state = GameState(hour=22)
-        ui = ScriptedUI(["Rest", "Rest", "Rest"])
+    def test_midnight_restart_increments_restarts(self):
+        state = GameState(minutes=1020, watch="11:00 PM")      # one rest reaches 12:00 AM
+        ui = ScriptedUI(["Rest"])
         with self.assertRaises(OutOfAnswers):
             play(ui, 0, state)
         self.assertEqual(state.restarts, 1)
@@ -193,6 +215,7 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(ui.calls_named("death"), [])
         self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", None)])
         self.assertEqual(state.day, 2)
+        self.assertEqual(state.sanity, 17)
         self.assertIn("You weren't here seconds ago.", ui.output)
         # day_reset() comes before the restart text
         names = [c[0] for c in ui.calls]
@@ -201,7 +224,7 @@ class RestartTests(unittest.TestCase):
 
     def test_story_death_then_restart(self):
         # Event 3: running from the tribe kills you
-        ui = RoutePlayer("die", limit=60)
+        ui = RoutePlayer("die", limit=400)
         with self.assertRaises(OutOfAnswers):
             play(ui, 2)
         self.assertGreaterEqual(ui.state.death_count, 1)

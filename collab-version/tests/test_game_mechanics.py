@@ -18,13 +18,18 @@ def events(ui):
 
 class CombatTests(unittest.TestCase):
     def test_simple_fight_event_sequence(self):
-        # The fox can only attack, so the enemy turns need no luck.
-        state = GameState(weapon="Bone Spear", weapon_dmg=3)
+        # The fox can only attack, so the enemy turns need no luck. Satiated: HP cap 20.
+        state = GameState(weapon="Bone Spear", weapon_dmg=3, hunger=5, hp=20)
         ui = ScriptedUI(["block", "attack", "focus", "heal", "attack"])
         ui.start(state)
         random.seed(0)
         self.assertEqual(fight(ui, state, "fox"), "win")
-        self.assertEqual(events(ui), [
+        evs = events(ui)
+        info = evs[0][5]
+        self.assertIn(info["temperament"], mechanics.TEMPERAMENTS)
+        self.assertEqual({k: v for k, v in info.items() if k != "temperament"},
+                         {"attack": 1.0, "armor": 0.0, "heal": 0.0})
+        self.assertEqual([evs[0][:5]] + evs[1:], [
             ("fox", 5, 5, 20, 20),                    # combat_begin
             ("player", "block_on", 2),
             ("player", "blocked", 0, 20),             # fox hits into the block
@@ -82,7 +87,7 @@ class CombatTests(unittest.TestCase):
 
     def test_running_away(self):
         state = GameState()
-        random.seed(0)        # r_run != 1 for this seed
+        random.seed(1)        # r_run != 1 for this seed
         ui = ScriptedUI(["run"])
         ui.start(state)
         self.assertEqual(fight(ui, state, "wolf"), "fled")
@@ -96,13 +101,14 @@ class CombatTests(unittest.TestCase):
 
 
 class ActionTests(unittest.TestCase):
-    def test_rest_heals_and_reports(self):
-        state = GameState(hp=5)
+    def test_rest_heals_to_the_cap_and_reports(self):
+        state = GameState(hp=5)                       # Hungry: cap 17
         ui = ScriptedUI()
         ui.start(state)
         mechanics.rest(ui, state)
-        self.assertEqual(state.hp, 15)
-        self.assertEqual(ui.calls_named("rest"), [(10,)])
+        self.assertEqual(state.hp, 17)
+        self.assertEqual(ui.calls_named("rest"), [(12,)])
+        state.hunger = 4                              # Full: cap 20
         state.hp = 17.5
         mechanics.rest(ui, state)
         self.assertEqual(state.hp, 20)
@@ -118,7 +124,8 @@ class ActionTests(unittest.TestCase):
         (title, options, disabled), = ui.calls_named("menu")
         self.assertEqual(options, ["Hunt", "Fish"])
         self.assertEqual(disabled, {"Fish": "You don't have a spear to fish with"})
-        kind, animal, delay, window = ui.calls_named("hunt")[0]
+        kind, animal, delay, window, sanity_miss = ui.calls_named("hunt")[0]
+        self.assertFalse(sanity_miss)                 # Sane: never
         self.assertEqual(kind, "hunt")
         self.assertIn(animal, ("deer", "rabbit", "duck", "boar"))
         self.assertTrue(1 <= delay <= 10)
@@ -170,15 +177,6 @@ class ActionTests(unittest.TestCase):
         mechanics.manage_resources(ui, state)
         first = ui.calls_named("menu")[0]
         self.assertEqual(first[2], {"Craft": "You don't have enough materials to craft anything."})
-
-    def test_time_keeping(self):
-        state = GameState()
-        mechanics.time_keeping(state)
-        self.assertEqual((state.hour, state.hunger, state.watch), (2, 11, "8:00 AM"))
-        state.hour = 22
-        mechanics.time_keeping(state)
-        self.assertEqual((state.hour, state.hunger), (24, 11))   # hour 24: hunger doesn't move
-        self.assertTrue(mechanics.out_of_time(state))
 
     def test_fmt(self):
         self.assertEqual(fmt(2.0), "2")

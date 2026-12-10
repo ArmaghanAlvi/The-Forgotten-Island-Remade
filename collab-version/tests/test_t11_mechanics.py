@@ -1,0 +1,620 @@
+"""T11: hunger, the clock, sanity, rest, sanity misses, glitch lines and the enemy AI.
+
+Everything runs on ScriptedUI with fixed seeds, so it is repeatable.
+"""
+import random
+import unittest
+from collections import Counter
+from unittest import mock
+
+from game import endings, flow, mechanics, story
+from game.mechanics import (BOSS, ENEMY_ACTIONS, TEMPERAMENTS, boss_temperament, combat_stats,
+                            corrupt, enemy_weights, fight, glitch_line, roll_enemy_action,
+                            temperament_weights)
+from game.state import (DAY_MINUTES, GameState, TimeUp, cap_reason, hp_cap, hunger_word,
+                        watch_text)
+from ui.plain import OutOfAnswers, ScriptedUI
+
+
+def started(state=None, answers=()):
+    state = state or GameState()
+    ui = ScriptedUI(answers)
+    ui.start(state)
+    return state, ui
+
+
+def events(ui, who=None):
+    return [a for n, a in ui.calls if n == "combat_event" and (who is None or a[0] == who)]
+
+
+# ---------------------------------------------------------------------------------------
+#                                    Hunger
+# ---------------------------------------------------------------------------------------
+class HungerTests(unittest.TestCase):
+    def test_names_and_caps(self):
+        table = {0: ("Full", 20, None), 4: ("Full", 20, None), 5: ("Satiated", 20, None),
+                 9: ("Satiated", 20, None), 10: ("Hungry", 17, "Hungry"), 14: ("Hungry", 17, "Hungry"),
+                 15: ("Starving", 14, "Starving"), 19: ("Starving", 14, "Starving")}
+        for hunger, want in table.items():
+            self.assertEqual((hunger_word(hunger), hp_cap(hunger), cap_reason(hunger)), want, hunger)
+
+    def test_day_starts_hungry_at_17_of_17(self):
+        state = GameState()
+        self.assertEqual((state.hunger, state.hp, state.hp_cap()), (12, 17, 17))
+        state = GameState(hunger=3, hp=4)
+        state.new_day()
+        self.assertEqual((state.hunger, state.hp, state.hp_cap()), (12, 17, 17))
+
+    def test_hp_drops_to_the_cap_at_once(self):
+        state = GameState(hunger=9, hp=20)
+        state.add_hunger(1)                           # Hungry
+        self.assertEqual(state.hp, 17)
+        state.hunger, state.hunger_minutes = 14, 0
+        state.advance_minutes(120)                    # Starving
+        self.assertEqual((state.hunger, state.hp), (15, 14))
+        state = GameState(hunger=14, hp=12)           # under the new cap: untouched
+        state.add_hunger(1)
+        self.assertEqual(state.hp, 12)
+
+    def test_eating_raises_the_cap_but_does_not_heal(self):
+        state, ui = started(GameState(hunger=15, hp=14, weapon="Stone Spear", weapon_dmg=4),
+                            ["Fish", "hit"])
+        random.seed(1)
+        mechanics.hunt(ui, state)
+        self.assertLess(state.hunger, 15)
+        self.assertEqual(state.hp, 14)
+        self.assertEqual(state.hp_cap(), 17)
+        state.eat(50)
+        self.assertEqual((state.hunger, state.hp), (0, 14))
+
+    def test_starving_penalties_in_combat_stats(self):
+        fed = combat_stats(GameState(weapon="Magic Spear", weapon_dmg=8,
+                                     armor_name="Magic Tunic", armor=5))
+        starving = combat_stats(GameState(hunger=15, weapon="Magic Spear", weapon_dmg=8,
+                                          armor_name="Magic Tunic", armor=5))
+        self.assertIsNone(fed["penalty"])
+        self.assertEqual(starving["penalty"], "Starving")
+        self.assertEqual((starving["attack"], starving["heal"]), (fed["attack"] - 1, fed["heal"] - 1))
+        self.assertEqual((starving["block"], starving["focus"], starving["armor"]),
+                         (fed["block"], fed["focus"], fed["armor"]))
+        self.assertEqual(starving["gear"], fed["gear"])           # the gear keeps its own numbers
+        bare = combat_stats(GameState(hunger=19))
+        self.assertEqual((bare["attack"], bare["heal"]), (0.0, 1.0))   # never below 0
+        help_text = mechanics.format_combat_help(starving)
+        self.assertEqual(help_text["attack"], "Attack - deal damage [7]")
+        self.assertEqual(help_text["heal"], "Heal - recover health [4]")
+
+    def test_fight_uses_the_starving_numbers(self):
+        state, ui = started(GameState(hunger=15, hp=14, weapon="Stone Spear", weapon_dmg=4),
+                            ["attack"])
+        random.seed(0)
+        with self.assertRaises(OutOfAnswers):
+            fight(ui, state, "bear")
+        self.assertIn(("enemy", "damage", 3, 13), events(ui))
+        self.assertEqual(ui.calls_named("combat_begin")[0][3:5], (14, 14))   # player_max is the cap
+
+
+# ---------------------------------------------------------------------------------------
+#                                  The clock
+# ---------------------------------------------------------------------------------------
+class ClockTests(unittest.TestCase):
+    def test_watch_shows_minutes(self):
+        state = GameState()
+        state.advance_minutes(83)
+        self.assertEqual((state.minutes, state.watch, state.snapshot()["watch"]), (83, "7:23 AM", "7:23 AM"))
+        self.assertEqual(watch_text(DAY_MINUTES), "12:00 AM")
+
+    def test_hunger_from_time_carries_leftover_minutes_across_sources(self):
+        state, ui = started(GameState(hunger=0, hp=20))
+        mechanics.rest(ui, state)                          # 60
+        self.assertEqual((state.minutes, state.hunger), (60, 0))
+        for _ in range(30):                                # the live clock: 30 x 1 minute
+            self.assertIsNone(state.advance_minutes(1))
+        self.assertEqual((state.minutes, state.hunger), (90, 0))
+        mechanics.run_away_time(state)                     # +1 hunger, +30 minutes
+        self.assertEqual((state.minutes, state.hunger), (120, 2))
+        mechanics.story_time(state)                        # +60: 60 left over
+        self.assertEqual((state.minutes, state.hunger, state.hunger_minutes), (180, 2, 60))
+        mechanics.story_time(state)
+        self.assertEqual((state.minutes, state.hunger, state.hunger_minutes), (240, 3, 0))
+
+    def test_advance_minutes_reasons(self):
+        state = GameState(hunger=0, minutes=1000)
+        self.assertIsNone(state.advance_minutes(79))
+        self.assertEqual(state.advance_minutes(1), "midnight")
+        self.assertEqual(state.minutes, DAY_MINUTES)
+        state = GameState(hunger=19, hunger_minutes=100)
+        self.assertIsNone(state.advance_minutes(19))
+        self.assertEqual(state.advance_minutes(1), "starved")
+        state = GameState(hunger=19, minutes=960)          # both at once: starvation wins
+        self.assertEqual(state.advance_minutes(120), "starved")
+        state = GameState(clock_paused=True)
+        self.assertIsNone(state.advance_minutes(5000))
+        self.assertEqual(state.minutes, 0)
+
+    def test_story_jumps_are_one_hour_after_the_last_line(self):
+        seen = []
+
+        class Recorder(ScriptedUI):
+            def choose(inner, prompt, options, disabled=None):
+                seen.append((prompt, inner.state.minutes))
+                return super().choose(prompt, options, disabled)
+
+        state = GameState(hunger=0)
+        ui = Recorder(["Village"])
+        ui.start(state)
+        with self.assertRaises(OutOfAnswers):            # the mysterious-forest fight
+            story.branch2(ui, state)
+        # Event 4b's jump comes after its last line, before the choice; the gift adds one more
+        self.assertEqual(seen, [("Where do you want to go? To the forest, or the village?", 60)])
+        self.assertEqual(state.minutes, 120)
+
+    def test_starving_doubles_story_jumps(self):
+        state = GameState(hunger=15)
+        ui = ScriptedUI(["Village"])
+        ui.start(state)
+        with self.assertRaises(OutOfAnswers):
+            story.branch2(ui, state)
+        self.assertEqual(state.minutes, 240)
+
+    def test_knockout_is_three_hours_never_doubled(self):
+        for hunger in (0, 15):
+            state = GameState(hunger=hunger, inventory=("Wristwatch",))   # no knife: burned
+            ui = ScriptedUI()
+            ui.start(state)
+            self.assertEqual(story.branch1(ui, state), "death")
+            self.assertEqual(state.minutes, 180, hunger)
+
+    def test_running_costs(self):
+        for hunger, minutes in ((0, 30), (15, 60)):
+            state, ui = started(GameState(hunger=hunger), ["run"])
+            random.seed(1)                                 # r_run != 1
+            self.assertEqual(fight(ui, state, "wolf"), "fled")
+            self.assertEqual((state.minutes, state.hunger), (minutes, hunger + 1))
+
+    def test_running_can_starve(self):
+        state, ui = started(GameState(hunger=19), ["run"])
+        random.seed(1)
+        with self.assertRaises(TimeUp) as ctx:
+            fight(ui, state, "wolf")
+        self.assertEqual(ctx.exception.reason, "starved")
+        self.assertEqual(ui.calls_named("combat_end")[0][0], "fled")
+
+    def test_rest_costs_one_hour_never_doubled(self):
+        for hunger in (0, 15):
+            state, ui = started(GameState(hunger=hunger, hp=5, sanity=10))
+            mechanics.rest(ui, state)
+            self.assertEqual(state.minutes, 60)
+            self.assertEqual(state.hp, state.hp_cap())
+            self.assertEqual(state.sanity, 11)
+            self.assertEqual(ui.calls_named("rest"), [(state.hp_cap() - 5,)])
+            self.assertIn(f"You rested and gained {state.hp_cap() - 5} hp!", ui.output)
+
+    def test_rest_sanity_stops_at_20(self):
+        state, ui = started(GameState(sanity=20))
+        mechanics.rest(ui, state)
+        self.assertEqual(state.sanity, 20)
+
+    def test_rest_past_midnight_raises(self):
+        state, ui = started(GameState(hunger=0, minutes=1020))
+        with self.assertRaises(TimeUp) as ctx:
+            mechanics.rest(ui, state)
+        self.assertEqual(ctx.exception.reason, "midnight")
+
+
+# ---------------------------------------------------------------------------------------
+#                       TimeUp from anywhere, and the flow
+# ---------------------------------------------------------------------------------------
+class TimeUpUI(ScriptedUI):
+    """Acts like TerminalUI's live clock: on the first call of `where`, `minutes` pass and
+    TimeUp is raised out of that call."""
+
+    def __init__(self, answers, where, minutes):
+        super().__init__(answers)
+        self.where, self.minutes, self.fired = where, minutes, False
+
+    def _tick(self, name):
+        if name == self.where and not self.fired:
+            self.fired = True
+            reason = self.state.advance_minutes(self.minutes)
+            if reason:
+                raise TimeUp(reason)
+
+    def menu(self, *a, **k):
+        self._tick("menu")
+        return super().menu(*a, **k)
+
+    def combat_choose(self, *a, **k):
+        self._tick("combat")
+        return super().combat_choose(*a, **k)
+
+
+class TimeUpFlowTests(unittest.TestCase):
+    def test_midnight_mid_menu_resets_the_day(self):
+        state = GameState(hunger=0)
+        ui = TimeUpUI([], "menu", DAY_MINUTES)
+        random.seed(0)
+        with self.assertRaises(OutOfAnswers):
+            flow.run(ui, state)
+        self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", None)])
+        self.assertEqual(ui.calls_named("death"), [])
+        self.assertEqual((state.restarts, state.death_count, state.sanity), (1, 0, 17))
+        self.assertEqual((state.minutes, state.hunger), (0, 12))      # a new day
+
+    def test_starvation_mid_menu_is_a_death(self):
+        state = GameState(hunger=19)
+        ui = TimeUpUI([], "menu", 120)
+        random.seed(0)
+        with self.assertRaises(OutOfAnswers):
+            flow.run(ui, state)
+        self.assertEqual(len(ui.calls_named("death")), 1)
+        self.assertEqual(ui.calls_named("day_reset"), [])
+        self.assertEqual((state.death_count, state.restarts, state.sanity), (1, 0, 16))
+
+    def test_midnight_mid_fight(self):
+        state = GameState(hunger=0)
+        days = []
+
+        def start_story(ui, st):
+            days.append(st.day)
+            if len(days) > 1:
+                raise OutOfAnswers("stop")
+            fight(ui, st, "wolf")
+            raise AssertionError("the fight should have been cut short")
+
+        ui = TimeUpUI(["attack"], "combat", DAY_MINUTES)
+        random.seed(0)
+        with mock.patch.object(story, "start_story", side_effect=start_story):
+            with self.assertRaises(OutOfAnswers):
+                flow.run(ui, state)
+        self.assertEqual(ui.calls_named("combat_end"), [])             # interrupted
+        self.assertEqual(len(ui.calls_named("day_reset")), 1)
+        self.assertEqual(days, [1, 2])
+
+    def test_no_time_passes_during_an_ending(self):
+        state = GameState(minutes=1070, hunger=0)
+        ui = TimeUpUI(["Quit"], "never", 0)
+        seen = []
+        real = ui.choose
+
+        def choose(prompt, options, disabled=None):
+            seen.append((state.clock_paused, state.advance_minutes(500)))
+            return real(prompt, options, disabled)
+
+        ui.choose = choose
+        with mock.patch.object(story, "start_story", return_value="escape"):
+            flow.run(ui, state)
+        self.assertEqual(seen, [(True, None)])
+        self.assertFalse(state.clock_paused)
+        self.assertEqual(state.minutes, 1070)
+
+
+# ---------------------------------------------------------------------------------------
+#                                   Sanity
+# ---------------------------------------------------------------------------------------
+class SanityTests(unittest.TestCase):
+    def run_days(self, state, outcomes, answers=()):
+        """Play days whose story just returns (or raises) the given outcomes."""
+        todo = list(outcomes)
+
+        def start_story(ui, st):
+            if not todo:
+                raise OutOfAnswers("stop")
+            outcome = todo.pop(0)
+            if outcome in ("midnight", "starved"):
+                raise TimeUp(outcome)
+            if outcome == "death":
+                st.death_count += 1
+            return outcome
+
+        ui = ScriptedUI(answers)
+        random.seed(0)
+        with mock.patch.object(story, "start_story", side_effect=start_story):
+            with self.assertRaises(OutOfAnswers):
+                flow.run(ui, state)
+        return ui
+
+    def test_costs(self):
+        state = GameState()
+        seen = []
+        real = GameState.new_day
+
+        def new_day(st):
+            seen.append(st.sanity)
+            real(st)
+
+        with mock.patch.object(GameState, "new_day", new_day):
+            self.run_days(state, ["death", "starved", "midnight"])
+        self.assertEqual(seen, [16, 12, 9])
+        self.assertEqual((state.death_count, state.restarts), (2, 1))
+
+    def test_insanity_ending_at_zero_then_continue(self):
+        for outcome, cost in (("death", 4), ("starved", 4), ("midnight", 3)):
+            with self.subTest(outcome=outcome):
+                state = GameState(sanity=cost)
+                ui = self.run_days(state, [outcome], answers=["Continue"])
+                self.assertEqual(state.endings, {"insanity"})
+                self.assertIn("You don't know", [a[0] for a in ui.calls_named("timed_line")])
+                # Continue: back to 20, then the cost of that restart
+                self.assertEqual(state.sanity, 20 - cost)
+
+    def test_continue_after_other_endings_costs_a_death(self):
+        state = GameState(sanity=7)
+        self.run_days(state, ["escape"], answers=["Continue"])
+        self.assertEqual(state.endings, {"escape"})
+        self.assertEqual(state.sanity, 16)
+
+    def test_levels(self):
+        self.assertEqual([GameState(sanity=s).sanity_level() for s in (20, 15, 10, 5, 0)],
+                         ["Sane", "Fraying", "Unstable", "Fractured", "Gone"])
+
+
+class MissTests(unittest.TestCase):
+    RATES = {20: 0.0, 15: 1 / 8, 10: 1 / 4, 5: 1 / 2}
+
+    def test_miss_rates_by_level(self):
+        random.seed(11)
+        for sanity, rate in self.RATES.items():
+            state = GameState(sanity=sanity)
+            n = 8000
+            misses = sum(mechanics.roll_miss(state) for _ in range(n))
+            self.assertAlmostEqual(misses / n, rate, delta=0.02, msg=sanity)
+
+    def test_combat_misses(self):
+        for sanity, rate in self.RATES.items():
+            random.seed(sanity)
+            attacks = misses = 0
+            for _ in range(300):
+                state = GameState(sanity=sanity, hunger=0, hp=20, weapon="Stone Dagger", weapon_dmg=1)
+                ui = ScriptedUI(["attack"] * 3)
+                ui.start(state)
+                try:
+                    fight(ui, state, "bear")
+                except OutOfAnswers:
+                    pass
+                evs = events(ui, "enemy")
+                misses += sum(1 for e in evs if e[1] == "miss")
+                attacks += sum(1 for e in evs if e[1] in ("miss", "damage", "blocked"))
+                if sanity == 20:
+                    self.assertNotIn("You...missed?", ui.output)
+            self.assertAlmostEqual(misses / attacks, rate, delta=0.04, msg=sanity)
+
+    def test_a_miss_does_no_damage(self):
+        state, ui = started(GameState(sanity=1, hunger=0, hp=20, weapon="Magic Spear", weapon_dmg=8),
+                            ["focus", "attack"])
+        with mock.patch.object(mechanics, "roll_miss", return_value=True):
+            random.seed(0)
+            with self.assertRaises(OutOfAnswers):
+                fight(ui, state, "bear")
+        evs = events(ui, "enemy")
+        self.assertIn(("enemy", "miss"), evs)
+        self.assertNotIn("damage", [e[1] for e in evs])
+        self.assertIn("You...missed?", ui.output)
+        self.assertIn(("player", "focus_off"), events(ui))          # the focus is spent
+
+    def test_hunting_misses(self):
+        for sanity, rate in self.RATES.items():
+            random.seed(sanity)
+            n = 600
+            missed = 0
+            for _ in range(n):
+                state, ui = started(GameState(sanity=sanity, hunger=12, weapon="Stone Spear",
+                                              weapon_dmg=4), ["Fish", "hit"])
+                mechanics.hunt(ui, state)
+                if ui.calls_named("hunt_result")[0] == ("You...missed?",):
+                    missed += 1
+                    self.assertEqual(state.hunger, 12)        # no food
+                    self.assertTrue(ui.calls_named("hunt")[0][4])
+            self.assertAlmostEqual(missed / n, rate, delta=0.05, msg=sanity)
+
+    def test_sanity_miss_only_turns_a_hit(self):
+        state, ui = started(GameState(sanity=1, weapon="Stone Spear", weapon_dmg=4),
+                            ["Fish", "early"])
+        with mock.patch.object(mechanics, "roll_miss", return_value=True):
+            mechanics.hunt(ui, state)
+        self.assertTrue(ui.calls_named("hunt_result")[0][0].startswith("You threw too early!"))
+
+
+# ---------------------------------------------------------------------------------------
+#                                 Glitch lines
+# ---------------------------------------------------------------------------------------
+class GlitchTests(unittest.TestCase):
+    LINE = "You walk deeper and deeper into the forest, and have a feeling that you're lost."
+
+    def gaps_and_shares(self, sanity, lines=4000):
+        random.seed(sanity)
+        state = GameState(sanity=sanity)
+        gaps, shares, since = [], [], 0
+        for _ in range(lines):
+            out = glitch_line(state, self.LINE)
+            since += 1
+            if out != self.LINE:
+                gaps.append(since)
+                since = 0
+                visible = [i for i, ch in enumerate(self.LINE) if not ch.isspace()]
+                changed = sum(1 for i in visible if out[i] != self.LINE[i])
+                shares.append(changed / len(visible))
+                self.assertEqual(len(out), len(self.LINE))
+                self.assertEqual([i for i, c in enumerate(out) if c == " "],
+                                 [i for i, c in enumerate(self.LINE) if c == " "])
+                self.assertTrue(all(out[i] in mechanics.GLITCH_CHARS for i in visible if out[i] != self.LINE[i]))
+        return gaps, shares
+
+    def test_unstable(self):
+        gaps, shares = self.gaps_and_shares(8)
+        self.assertGreater(len(gaps), 100)
+        self.assertEqual((min(gaps), max(gaps)), (20, 30))
+        self.assertGreaterEqual(min(shares), 0.29)
+        self.assertLessEqual(max(shares), 0.51)
+
+    def test_fractured(self):
+        gaps, shares = self.gaps_and_shares(3)
+        self.assertEqual((min(gaps), max(gaps)), (10, 20))
+        self.assertGreaterEqual(min(shares), 0.39)
+        self.assertLessEqual(max(shares), 0.71)
+
+    def test_none_when_sane_or_fraying(self):
+        for sanity in (20, 12):
+            gaps, _ = self.gaps_and_shares(sanity, 500)
+            self.assertEqual(gaps, [])
+
+    def test_escape_codes_survive(self):
+        random.seed(0)
+        text = "You should be dead. You \x1B[3mremember\x1B[0m dying."
+        out = corrupt(text, 0.7)
+        self.assertIn("\x1B[3m", out)
+        self.assertIn("\x1B[0m", out)
+        self.assertNotEqual(out, text)
+        self.assertTrue(all(ord(c) < 127 for c in out))
+
+    def test_only_story_lines_are_touched(self):
+        state = GameState(sanity=3, hunger=0, hp=20)
+        ui = ScriptedUI(["Manage resources", "Collect resources", "Sticks", "Stone",
+                         "Collect resources", "Sticks", "Stone"] * 3
+                        + ["Forest", "attack", "attack", "attack", "attack", "attack", "attack"])
+        ui.start(state)
+        random.seed(5)
+        with mock.patch.object(mechanics, "corrupt", return_value="<GLITCH>"), \
+                mock.patch.dict(mechanics.GLITCH_GAPS, {"Fractured": (2, 3)}):
+            with self.assertRaises(OutOfAnswers):
+                story.intro(ui, state)
+                story.start_story(ui, state)
+            glitched = [(n, a) for n, a in ui.calls if "<GLITCH>" in repr(a)]
+            self.assertGreaterEqual(len(glitched), 2)
+            self.assertEqual({n for n, _ in glitched}, {"story"})
+            # endings never glitch, nor do their story() lines
+            ui2 = ScriptedUI(["Quit"])
+            ui2.start(state)
+            endings.run_ending(ui2, state, "escape")
+            self.assertNotIn("<GLITCH>", repr(ui2.calls))
+
+
+# ---------------------------------------------------------------------------------------
+#                                Enemy AI
+# ---------------------------------------------------------------------------------------
+class TemperamentTests(unittest.TestCase):
+    def assertWeights(self, got, want):
+        self.assertEqual(set(got), set(want))
+        for k in want:
+            self.assertAlmostEqual(got[k], want[k], msg=k)
+        self.assertAlmostEqual(sum(got.values()), 1.0)
+
+    def test_base_weights(self):
+        self.assertWeights(temperament_weights("Aggressive"), {"attack": .4, "block": .2, "heal": .2, "focus": .2})
+        self.assertWeights(temperament_weights("Defensive"), {"attack": .2, "block": .4, "heal": .2, "focus": .2})
+        self.assertWeights(temperament_weights("Serene"), {"attack": .2, "block": .2, "heal": .4, "focus": .2})
+        self.assertWeights(temperament_weights("Strong Willed"), {"attack": .2, "block": .2, "heal": .2, "focus": .4})
+        self.assertWeights(temperament_weights("Erratic"), {a: .25 for a in ENEMY_ACTIONS})
+
+    def test_dropped_options(self):
+        for t in TEMPERAMENTS:
+            self.assertWeights(enemy_weights("fox", t, 2, 5), {"attack": 1.0})
+        # wolf: attack and focus only
+        self.assertWeights(enemy_weights("wolf", "Aggressive", 3, 7), {"attack": .6, "focus": .4})
+        self.assertWeights(enemy_weights("wolf", "Defensive", 3, 7), {"attack": .5, "focus": .5})
+        # bear and cougar can't block; at full HP they can't heal
+        for name, hp in (("bear", 16), ("cougar", 12)):
+            self.assertWeights(enemy_weights(name, "Serene", hp, hp), {"attack": .5, "focus": .5})
+            self.assertWeights(enemy_weights(name, "Strong Willed", hp, hp), {"attack": .4, "focus": .6})
+            self.assertWeights(enemy_weights(name, "Serene", 5, hp),
+                               {"attack": .2 + .2 / 3, "heal": .4 + .2 / 3, "focus": .2 + .2 / 3})
+            self.assertWeights(enemy_weights(name, "Erratic", 5, hp), {"attack": 1 / 3, "heal": 1 / 3, "focus": 1 / 3})
+        # full HP for an enemy that can do everything else
+        self.assertWeights(enemy_weights("goblin", "Serene", 10, 10), {"attack": .2 + .4 / 3, "block": .2 + .4 / 3,
+                                                                       "focus": .2 + .4 / 3})
+        self.assertWeights(enemy_weights("goblin", "Defensive", 10, 10), {"attack": .2 + .2 / 3, "block": .4 + .2 / 3,
+                                                                          "focus": .2 + .2 / 3})
+
+    def test_favored_action_keeps_the_highest_weight(self):
+        for name in mechanics.ENEMIES:
+            if not name:
+                continue
+            e = mechanics.ENEMIES[name]
+            for t, favored in mechanics.TEMPERAMENT_FAVORS.items():
+                for hp in (e.hp, e.hp / 2):
+                    w = enemy_weights(name, t, hp, e.hp)
+                    if favored in w:
+                        self.assertEqual(max(w.values()), w[favored], (name, t, hp))
+                        self.assertEqual(sorted(w.values())[-2:].count(w[favored]), 1, (name, t, hp))
+
+    def test_roll_follows_the_weights(self):
+        random.seed(3)
+        weights = {"attack": .5, "block": .3, "focus": .2}
+        counts = Counter(roll_enemy_action(weights) for _ in range(20000))
+        for action, w in weights.items():
+            self.assertAlmostEqual(counts[action] / 20000, w, delta=0.015)
+        self.assertNotIn("heal", counts)
+
+    def test_temperament_rolled_per_fight(self):
+        random.seed(2)
+        seen = Counter()
+        for _ in range(2000):
+            state, ui = started(GameState(weapon="Magic Spear", weapon_dmg=8), ["attack"])
+            fight(ui, state, "fox")
+            info = ui.calls_named("combat_begin")[0][5]
+            seen[info["temperament"]] += 1
+            self.assertEqual(set(info), {"temperament", "attack", "armor", "heal"})
+        self.assertEqual(set(seen), set(TEMPERAMENTS))
+        for t in TEMPERAMENTS:
+            self.assertAlmostEqual(seen[t] / 2000, 0.2, delta=0.03)
+
+    def test_enemy_changes(self):
+        self.assertEqual((mechanics.ENEMIES["cougar"].heal, mechanics.ENEMIES["wolf"].atk,
+                          mechanics.ENEMIES["wolf"].focus), (1, 2, 1))
+        self.assertTrue(mechanics.enemy_can("cougar", "heal", 5, 12))
+
+
+class BossTests(unittest.TestCase):
+    def test_phases_at_the_boundaries(self):
+        want = {100: "Strong Willed", 70: "Strong Willed", 69.5: "Defensive", 69: "Defensive",
+                40: "Defensive", 39: "Aggressive", 20: "Aggressive", 19.5: "Serene", 1: "Serene"}
+        for hp, t in want.items():
+            self.assertEqual(boss_temperament(hp, 100), t, hp)
+
+    def boss_fight(self, state, answers, rolls):
+        ui = ScriptedUI(answers)
+        ui.start(state)
+        rolls = list(rolls)
+        def roll(weights):
+            return rolls.pop(0) if rolls else "block"
+
+        with mock.patch.object(mechanics, "roll_enemy_action", side_effect=roll):
+            random.seed(0)
+            with self.assertRaises(OutOfAnswers):
+                fight(ui, state, BOSS)
+        return ui
+
+    def test_no_rolled_temperament_and_phase_events(self):
+        state = GameState(hunger=0, hp=20, weapon="Test Blade", weapon_dmg=32)
+        ui = self.boss_fight(state, ["attack", "attack", "attack"], ["focus", "focus"])
+        self.assertEqual(ui.calls_named("combat_begin")[0][5],
+                         {"temperament": "Strong Willed", "attack": 8.0, "armor": 1.0, "heal": 5.0})
+        # 100 - (32 - 3 block - 1 armor) = 72: still Strong Willed; 72 - 31 = 41: Defensive;
+        # 41 - 31 = 10: Serene (a phase can be skipped)
+        self.assertEqual([e for e in events(ui, "enemy") if e[1] in ("damage", "temperament")],
+                         [("enemy", "damage", 28, 72), ("enemy", "damage", 31, 41),
+                          ("enemy", "temperament", "Defensive"),
+                          ("enemy", "damage", 31, 10), ("enemy", "temperament", "Serene")])
+
+    def test_focus_cap(self):
+        state = GameState(hunger=0, hp=20, weapon="Magic Spear", weapon_dmg=8)
+        ui = self.boss_fight(state, ["block"] * 5, ["focus"] * 4)
+        focus = [e[2] for e in events(ui, "enemy") if e[1] == "focus_on"]
+        self.assertEqual(focus, [5, 10, 15, 16])                  # the total stacked focus
+        self.assertIn("The Guardian Beast focused its senses and gained +1 attack for one turn.", ui.output)
+        self.assertNotIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 16))
+        self.assertIn("focus", enemy_weights(BOSS, "Strong Willed", 100, 100, 15))
+
+    def test_one_hit_guarantee(self):
+        # Full HP (Full hunger), Magic Tunic (5 armor), blocking without a Shield (2):
+        # the boss's hardest hit, 8 + 16 = 24, leaves 3 HP.
+        state = GameState(hunger=4, hp=20, weapon="Magic Spear", weapon_dmg=8,
+                          armor_name="Magic Tunic", armor=5)
+        ui = self.boss_fight(state, ["block"] * 6, ["focus"] * 4 + ["attack"])
+        self.assertIn(("player", "damage", 17, 3), events(ui, "player"))
+        self.assertEqual(state.hp, 3)
+        self.assertEqual(ui.calls_named("combat_end"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
