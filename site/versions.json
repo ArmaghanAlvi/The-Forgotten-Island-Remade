@@ -76,9 +76,30 @@
       "status": "ready",
       "summary": "A split-screen remake of the original: mouse menus, scene art, animated combat and hunting, plus a live clock, hunger, sanity and smarter enemies.",
       "download": null,
-      "labor": null,
+      "labor": {"Time": "about 8 hours (owner's estimate)", "My messages (claude.ai chat)": "42", "Proposals accepted / rejected / modified / deferred": "110 / 7 / 7 / 2", "Lines changed vs baseline (game code)": "+8,994 / −1,810"},
       "prompt": null,
-      "changes": []
+      "changes": [
+        "Split screen: story on the left; scene art, menus and fights on the right; minimum window 120×34",
+        "A permanent status box with an Inventory button; status changes flash green or red",
+        "Coloured ASCII art for each scene",
+        "Mouse and keyboard menus, with greyed-out options explained on hover",
+        "Rest fades the right half to black and back",
+        "A hunting minigame: press when the animal's letter reaches you",
+        "Animated combat: an arena with HP bars, attack slides, floating +X / −X and a stats panel for both sides",
+        "Auto mode timed by line length; no \"(ENTER)\" on each line; an empty line between story lines",
+        "Centred title and ending screens, with fades into and out of the split screen",
+        "At midnight the screen cracks, dark blotches spread, and the clock steps back to 6:00 AM",
+        "After failing the escape at the unfamiliar beach, a memory plays before the beach",
+        "Spelling fixed throughout without rewording; the broken New Beginnings art line repaired",
+        "Heals report the HP actually healed; Shell Armor is refused when better armor is worn",
+        "A live clock from 6:00 AM to midnight that runs only while the player is in control",
+        "Hunger starts at 12 each day, rises with time and running away, and caps HP when Hungry or Starving",
+        "Sanity replaces Insanity: restarts cost sanity, and low sanity brings misses, blotches and glitched lines",
+        "Enemy temperaments and streak bonuses; the Guardian Beast changes temperament by HP phase",
+        "A fully prepared player who blocks is never killed by the Guardian Beast in one hit",
+        "New hunting food values; hunger going down and sanity going up flash green",
+        "Game code split into game/ and ui/ packages around a GameState, with 586 tests and a plain UI (FI_UI=plain)"
+      ]
     },
     {
       "id": "vA",
@@ -88,7 +109,7 @@
       "status": "ready",
       "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
       "download": null,
-      "labor": null,
+      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,496 / −1,187"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     },
@@ -100,7 +121,7 @@
       "status": "ready",
       "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
       "download": null,
-      "labor": null,
+      "labor": {"Run time": "45 min (18:54–19:39)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,281 / −1,161"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     },
@@ -112,7 +133,7 @@
       "status": "ready",
       "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
       "download": null,
-      "labor": null,
+      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,370 / −1,237"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     }

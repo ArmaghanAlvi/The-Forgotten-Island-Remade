@@ -697,3 +697,48 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Why it matters:** Collab starts from the tagged repaired baseline. The log skeleton is ready, but
   under D50 nothing writes to it during Collab; ticket B3-CC-E rebuilds it afterwards from the
   session log.
+
+### 2026-12-10 — Collab sessions (Stage 7)
+- **What:** Collab (the Directed version) was reconstructed after the fact from the session logs, commits, ticket files and the owner's claude.ai chat.
+  - **Window.** Commit times, `31ffd19` (Dec 8 13:23) to `635eee3` (Dec 10 02:29). The owner's stated window (Dec 8 10 PM to Dec 10 10 AM) starts after T0–T3 had already landed, so commit times were used, as the owner agreed in plan review.
+  - **Sessions.** 27 Claude Code sessions: 14 at the repo root and 13 in worktrees under `~/Personal-Projects/TFI-worktrees/`. The 4 surviving logs are all Claude Code 2.1.335.
+  - **Deleted logs.** The owner deleted 23 of the 27 logs (Dec 9 and Dec 10 ~09:25) while clearing out sessions, before this wrap-up. Only deletion markers remain.
+  - **Counts.**
+    - Time: about 8 hours (owner's estimate). The surviving sessions total 16 min 19 s (union = sum). The commit span from `8dd7de3` to `635eee3` is 34 h 36 min.
+    - Messages: 42 owner messages to the claude.ai chat; 7 in the surviving Claude Code logs (partial, 4 of 27 logs).
+    - Proposals: 126 Changes rows, 110 accepted / 7 rejected / 7 modified / 2 deferred. By source: Owner 77, Claude (chat) 45, Claude Code kept by owner 3, Claude Code 1.
+    - Game code vs `baseline-v1`: +8,994 / −1,810. 586 tests, all passing.
+  - **Conditions (D50).**
+    - Desktop app at the project root, with full project context. No deny rules kept sessions out of the run files.
+    - The ux-kit (tickets T0–T12, `MERGE.md`, `UI_CONTRACT.md`, and the CLAUDE.md and settings rules, in `docs/ux-overhaul/`) was written by Claude in the owner's claude.ai Collab chat from the owner's requests. The owner copied it into the repo.
+    - The chat was the owner's "execution companion": https://claude.ai/share/77fe4a1f-7b53-416f-9457-0f0d2382345b. The owner's 42 messages are copied word for word, except 7 lines of pasted ttyd output where network details were redacted (noted at the top of the file), in `docs/evidence/collab/OWNER_REQUESTS.md`. Claude (chat)'s wrap-up summary is saved as a secondary source in `COLLAB_CHAT_SUMMARY.md`.
+  - **Run-file audit.** In the 4 surviving logs, no Collab session read a run file. One call, at Dec 10 01:40 in session 4, listed the three run folders' `main.py` files as containing the word "flash" (names only) and printed the vA/vB/vC ids, folders and status from `site/versions.json`. 23 of the 27 Collab sessions could not be audited because their logs were deleted, so run-file access in them is unknown.
+  - **D22 exception.** During the overhaul Claude Code ran git writes: `git switch -c ux-overhaul`, the commits `8dd7de3` and `092d279`, 24 commits with its co-author trailer, and the merge `214381c`. The owner ran the final `git merge --no-ff ux-overhaul` (`03f6dfc`), the commit `635eee3` and `git push origin main`, as shown by terminal output pasted into the chat. The makers of 15 other commits can't be determined.
+  - **CLAUDE.md and settings.**
+    - The owner removed the add/commit/switch deny rules mid-T0.
+    - `8dd7de3` added the ux-kit rules, four folder Edit blocks and `worktree.baseRef`.
+    - `092d279` replaced the read-only git section.
+    - `8dcb07a` removed the merge deny rule.
+    - `635eee3` restored the read-only git rules and the four git deny rules.
+    - The owner's commits `9fa1a86`, `cc60a4b` and `dfb523b` (Dec 10 09:41–09:54) removed the ux-kit rules, the folder Edit blocks and `worktree.baseRef`.
+  - **Manifest summary.** The collab `summary` in `site/versions.json` was written by Claude (chat), pasted in by hand by the owner (`f5fb50d`), and kept by the owner's choice instead of the D46 placeholder.
+  - **Unlogged redeploy.** Around Dec 10 02:30, after `635eee3` and before this ticket, the site was redeployed (Fly v3). Nobody logged it; ticket B will log it.
+  - **Not copied.** The session logs carry the owner's email and system-prompt text, and the repo is public, so they are listed with hashes in `SESSIONS.md` instead.
+  - **Reading.** Nothing under `claude-version/` was opened. Reading `docs/evidence/runs/RUN_CHECKS.md`, `docs/RUN_CONDITIONS.md`, the run git logs, and this log's route-bot entries was for the comparison (next entry). `make check-original` → OK.
+- **Who did the work:** Claude Code (ticket B3-CC-E v2); decisions by Owner.
+- **Evidence:** `docs/collab/COLLAB_LOG.md`; `docs/evidence/collab/` (`SESSIONS.md`, `RUN_ACCESS_AUDIT.md`, `OWNER_REQUESTS.md`, `COLLAB_CHAT_SUMMARY.md`, `COLLAB_CHECKS.md`, `COUNTS.md`); `git log 31ffd19^..635eee3`; `git log -p -- CLAUDE.md .claude/settings.json`.
+- **Why it matters:** The Directed version's record is rebuilt from what survives. The deleted logs leave most of Collab's session activity, including run-file access, unknown, and the record says so.
+
+### 2026-12-10 — Stage 8 round 2: Collab registered; comparison table written
+- **What:** Claude Code filled in round 2 of the manifest and wrote the comparison table.
+  - **`site/versions.json`, collab.**
+    - `labor`: Time "about 8 hours (owner's estimate)"; My messages (claude.ai chat) "42"; Proposals accepted / rejected / modified / deferred "110 / 7 / 7 / 2"; Lines changed vs baseline (game code) "+8,994 / −1,810".
+    - `changes`: 20 lines grouped from the accepted Changes rows.
+    - `status` "ready" and `summary` kept.
+  - **`site/versions.json`, vA / vB / vC.** `labor` added: run time 48 / 45 / 48 min, "finished on its own, after the 45-minute floor", 0 interventions, and lines vs baseline from `RUN_CHECKS.md`. Original, bugfix, modes and spectrum were not touched.
+  - **Checks.** `python3.12 -m json.tool` passes. The pty launcher check with the new manifest shows the title at 120×34, 100×30 and 80×24, then the split screen at 120×34 or the "make the window larger" pause at the smaller sizes, with no traceback.
+  - **`docs/COMPARISON.md`.** Created: one table across Original, Repaired, Run A, Run B, Run C and Directed, followed by a list of what the checks couldn't decide. Method line: "Method: automated checks, diffs, session logs and code reading by Claude Code (ticket B3-CC-E v2), before any human standard playthrough (D24). Human playthroughs: Stage 10."
+  - **Not deployed.** The deployed site doesn't show any of this until the owner redeploys: Netlify for the site, and Fly so its baked copy of the manifest matches.
+- **Who did the work:** Claude Code (ticket B3-CC-E v2); decisions by Owner.
+- **Evidence:** `site/versions.json`; `docs/COMPARISON.md`; `docs/evidence/collab/COLLAB_CHECKS.md` (manifest re-check).
+- **Why it matters:** All six versions now have labor facts in the manifest, and the side-by-side comparison exists before any human playthrough.
