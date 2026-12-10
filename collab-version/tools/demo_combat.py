@@ -11,7 +11,8 @@ game.mechanics.combat_stats() for the gear the demo gives, and the same damage, 
 heal and focus arithmetic as game.mechanics.fight. What T11 adds and this branch's
 game.mechanics doesn't have yet is written out below from the T11 ticket: the HP cap
 from hunger (the player is Hungry, 17 of 20), sanity misses (the player is Fraying),
-enemy temperaments, the boss's phases and its +16 focus cap, and the streak stand-in.
+enemy temperaments and the streak stand-in. The boss's phases and its +15 focus cap
+come from T11's game.mechanics (BOSS_PHASES, BOSS_FOCUS_STACKS).
 Each fight's actions are scripted, but every one of them is checked against those
 rules (an enemy that can't heal never heals, nobody heals at full HP, and so on).
 
@@ -22,9 +23,9 @@ rules (an enemy that can't heal never heals, nobody heals at full HP, and so on)
      ▲ in the enemy panel (one of them blocks your attack completely); an attack ends
      the streak and the ▲ goes
   4. Guardian Beast: Run is disabled. Its HP bar and "Temperament:" row take its phase's
-     color (T12c): Strong Willed orange, Defensive blue, Aggressive red, Serene green,
-     and a heal takes it back up from Serene (17/100) to Aggressive (22/100). The
-     choices are clicked faster here: by the real numbers this fight takes 23 rounds.
+     color (T12c): Strong Willed orange, Defensive blue, Serene green, Aggressive red,
+     and a heal takes it back up from Aggressive (18/100) to Serene (23/100). The
+     choices are clicked faster here: by the real numbers this fight takes 28 rounds.
      It ends in a loss (end "lose" returns at once; the demo then fades the right half
      like death()).
 
@@ -198,10 +199,10 @@ class ScriptedClicks(View):
 # arithmetic of game.mechanics.fight (copied below). From the T11 ticket, until T11's
 # game.mechanics is merged:
 ENEMY_BLOCK = 2             # an enemy's block action (fight(): e_block = 0; e_block += 2)
-BOSS = "Guardian Beast"
-BOSS_FOCUS_CAP = 16         # T11: the boss's stacked focus stops at +16
-BOSS_PHASES = ((0.70, "Strong Willed"), (0.40, "Defensive"), (0.20, "Aggressive"),
-               (0.0, "Serene"))   # T11: by the boss's HP share
+BOSS = mechanics.BOSS
+BOSS_FOCUS_CAP = mechanics.BOSS_FOCUS_STACKS * ENEMIES[BOSS].focus   # T11: 3 stacks, +15
+BOSS_PHASES = mechanics.BOSS_PHASES   # T11, by the boss's HP share: 70%+ Strong Willed,
+                                      # 40-69% Defensive, 20-39% Serene, below 20% Aggressive
 HUNGER_CAPS = ((15, 14, "Starving"), (10, 17, "Hungry"))   # T11: hunger -> (HP cap, reason)
 DAY_START_HUNGER = 12       # T11: each day starts Hungry
 MISS_ODDS = {"Fraying": "1 in 8", "Unstable": "1 in 4", "Fractured": "1 in 2"}   # T11
@@ -441,12 +442,14 @@ FIGHTS = [
          click_at=0.6,
          choices=["run", "attack", "block", "attack", "attack", "attack", "focus", "attack",
                   "heal", "attack", "attack", "attack", "attack", "attack", "heal", "attack",
-                  "attack", "heal", "attack", "heal", "attack", "attack", "attack", "attack"],
+                  "attack", "heal", "attack", "attack", "focus", "attack", "attack", "heal",
+                  "attack", "attack", "block", "attack"],
          enemy=["focus", "attack", "block", "attack", "block", "attack",            # Strong Willed
                 "block", "block", "block", "attack", "block", "heal", "attack", "block",   # Defensive
-                "attack", "attack", "attack", "attack", "block",                    # Aggressive
-                "heal",                     # Serene at 17: the heal takes it back to Aggressive
-                "attack", "attack", "attack"]),
+                "attack", "heal", "heal", "attack", "heal", "block", "heal",        # Serene
+                "attack",                                                           # Aggressive
+                "heal",                     # Aggressive at 18: the heal takes it back to Serene
+                "attack", "attack", "focus", "attack", "attack"]),                  # Aggressive
 ]
 
 
