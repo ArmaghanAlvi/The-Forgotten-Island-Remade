@@ -12,10 +12,12 @@ const els = {
   chooser: document.getElementById("chooser"),
   player: document.getElementById("player"),
   nowPlaying: document.getElementById("now-playing"),
+  wrap: document.getElementById("terminal-wrap"),
   slot: document.getElementById("terminal-slot"),
   about: document.getElementById("about"),
   restart: document.getElementById("restart"),
   back: document.getElementById("back"),
+  fullscreen: document.getElementById("fullscreen"),
 };
 
 let data = null;
@@ -120,10 +122,84 @@ function play(id) {
 }
 
 function backToChooser() {
+  exitFullscreen(); // don't leave a full-screen black box behind
   els.slot.replaceChildren(); // removing the iframe closes the connection and ends that game
   els.player.hidden = true;
   els.chooser.hidden = false;
   currentId = null;
+}
+
+// Full screen. The element that goes full screen is #terminal-wrap (the
+// slot plus the button), so the button stays visible and Restart, which
+// swaps the iframe inside the slot, keeps you in full screen. Where an
+// element can't go full screen (iPhone Safari), the wrap fills the window.
+// No keyboard shortcut: keys typed in the terminal belong to the game.
+
+function nativeFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function isExpanded() {
+  return nativeFullscreenElement() === els.wrap || els.wrap.classList.contains("is-expanded");
+}
+
+function updateFullscreenButton() {
+  const on = isExpanded();
+  const label = on ? "Exit full screen" : "Full screen";
+  els.fullscreen.classList.toggle("is-on", on);
+  els.fullscreen.setAttribute("aria-label", label);
+  els.fullscreen.title = label;
+}
+
+// Give the keyboard back to the game after the button took focus.
+function focusTerminal() {
+  const frame = els.slot.querySelector("iframe");
+  if (frame) frame.focus();
+}
+
+function setFallback(on) {
+  els.wrap.classList.toggle("is-expanded", on);
+  document.body.classList.toggle("no-scroll", on);
+  updateFullscreenButton();
+}
+
+async function enterFullscreen() {
+  const request = els.wrap.requestFullscreen || els.wrap.webkitRequestFullscreen;
+  if (request) {
+    try {
+      await request.call(els.wrap);
+      return;
+    } catch (err) {
+      // fall through to the in-page version
+    }
+  }
+  setFallback(true);
+}
+
+function exitFullscreen() {
+  if (nativeFullscreenElement()) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exit) {
+      // The standard version returns a promise that rejects if nothing is
+      // full screen any more; swallow that so it never reaches the console.
+      const result = exit.call(document);
+      if (result && typeof result.catch === "function") result.catch(() => {});
+    }
+  }
+  setFallback(false);
+}
+
+els.fullscreen.addEventListener("click", async () => {
+  if (isExpanded()) exitFullscreen();
+  else await enterFullscreen();
+  focusTerminal();
+});
+
+for (const name of ["fullscreenchange", "webkitfullscreenchange"]) {
+  document.addEventListener(name, () => {
+    updateFullscreenButton();
+    focusTerminal();
+  });
 }
 
 els.restart.addEventListener("click", () => currentId && loadTerminal(currentId));

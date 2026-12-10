@@ -5,8 +5,11 @@ enemy's first letter (uppercase) on the right, each with an HP bar above it.
 Bottom part: Attack / Block / Heal / Focus as a 2x2 grid and a smaller Run
 button centered below. The box's bottom lines show the hovered button's help
 text, wrapped onto up to 3 rows; the rows are kept for the longest help text, so
-the buttons don't move while hovering. When the box is too short for that (the
-46x16 minimum), Run becomes a one-row button.
+the buttons don't move while hovering. The arena's normal spacing (names, bars, a
+blank row, symbols, ground: ARENA_FULL rows) comes before the gaps between the
+buttons: on a short box Run becomes a one-row button and the gaps go first, so
+the top part keeps its spacing (B3-CC-F). Only when even that doesn't fit (e.g.
+a 46x16 box with 2-3 help rows) does the arena shrink.
 
 Help text and stats (T10): the help text is
 game.mechanics.format_combat_help(game.mechanics.combat_stats(state)), exactly
@@ -190,6 +193,7 @@ class CombatLayout:
 
 
 ARENA_MIN = 4                   # blank, bars, symbols, ground
+ARENA_FULL = 6                  # normal spacing: blank, names, bars, blank, symbols, ground
 BUTTON_H = 3
 COMPACT_RUN_H = 1               # Run as a one-row button when the box is short
 
@@ -205,20 +209,29 @@ def tip_lines_for(width: int, texts=None) -> int:
 def compute_layout(box: Rect, tip_lines: int = 1) -> CombatLayout:
     """Where everything goes inside the combat box (works for the 46x16 minimum and up).
 
-    tip_lines rows at the bottom are kept for the help text. If the buttons and the
-    arena don't fit above them, Run shrinks to one row."""
+    tip_lines rows at the bottom are kept for the help text. The rows above them are
+    filled in this order (B3-CC-F):
+      1. the 2x2 grid (3 rows per button row);
+      2. the arena, up to ARENA_FULL rows (names row and normal spacing);
+      3. Run at full height, or one row when full height would push the arena
+         below ARENA_FULL;
+      4. one-row gaps: between the grid rows, then before Run, then after Run;
+      5. anything left over: the arena grows (up to half the rows), and the buttons
+         are centered in the rest.
+    When even the compact layout doesn't fit, the arena gets what is left (fewer than
+    ARENA_FULL rows, no names row)."""
     x, y, w, h = box.x, box.y, box.w, box.h
     tip_lines = max(1, tip_lines)
     tooltip_y = y + h - 1 - tip_lines
     avail = max(0, h - 2 - tip_lines)           # rows y+1 .. tooltip_y-1
-    run_h = BUTTON_H if avail >= 3 * BUTTON_H + ARENA_MIN else COMPACT_RUN_H
+    run_h = BUTTON_H if avail >= 3 * BUTTON_H + ARENA_FULL else COMPACT_RUN_H
     need = 2 * BUTTON_H + run_h
-    spare = max(0, avail - need - ARENA_MIN)
+    spare = max(0, avail - need - ARENA_FULL)
     gap_grid = 1 if spare >= 1 else 0           # between the two grid rows
     gap_run = 1 if spare >= 2 else 0            # between the grid and Run
     gap_tail = 1 if spare >= 3 else 0           # between Run and the help line
     buttons_h = need + gap_grid + gap_run + gap_tail
-    arena_h = max(1, min(avail - buttons_h, max(ARENA_MIN, avail // 2)))
+    arena_h = max(1, min(avail - buttons_h, max(ARENA_FULL, avail // 2)))
     arena = Rect(x + 1, y + 1, max(0, w - 2), arena_h)
 
     # Buttons go in the rows between the arena and the help line, centered there.

@@ -41,3 +41,5 @@ Method: automated checks, diffs, session logs and code reading by Claude Code (t
 - **Tests.** The 586 Directed tests were written in the same sessions as the code. They show the code matches those tests, not that the game plays as the owner intended. The other versions have no tests.
 - **Repaired's "how it was made"** comes from the manifest and AP. It wasn't re-checked here.
 - **Human playthroughs** (D24) haven't happened yet for any version (Stage 10).
+
+Note (Dec 10, after this table was written): Directed's combat box layout changed (ticket B3-CC-F). Directed's line and test counts above are from before that change.

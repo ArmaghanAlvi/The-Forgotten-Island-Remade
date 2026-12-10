@@ -757,3 +757,49 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Owner (deploy and checks); Claude Code (ticket B3-CC-B v1.2) (entry).
 - **Evidence:** the live site; `site/versions.json`.
 - **Why it matters:** The deployed site now matches the repo's round-2 manifest, so every version can be played side by side.
+
+### 2026-12-10 — Directed: combat box keeps its top part at normal spacing (after wrap-up)
+- **What:** The owner asked that the combat box's top part (names, icons, HP bars) keep its normal spacing on short boxes, with the buttons pressed closer together instead. `compute_layout` in `collab-version/ui/combat_view.py` now fills the rows above the help line in this order: the 2×2 grid, the arena up to `ARENA_FULL = 6` rows (blank, names, bars, blank, symbols, ground), Run (one row when full height would push the arena below 6), then the gaps (between the grid rows, before Run, after Run). Drawing code, button widths, help text and the arena's left/right positions are unchanged.
+  - **Facts answer:** Run may become a one-row button to keep the top part at full spacing on the smallest boxes: yes. Anything odd: none.
+  - **Before → after** (window, box; arena rows / names row / Run height / gaps grid–before Run–after Run; one help row in each):
+
+    | Window | Box | Before | After |
+    |---|---|---|---|
+    | 120×34 | 46×16 | 4 / no / 3 / 0–0–0 | 6 / yes / 1 / 0–0–0 |
+    | 130×38 | 46×18 | 4 / no / 3 / 1–1–0 | 6 / yes / 3 / 0–0–0 |
+    | 140×40 | 46×19 | 4 / no / 3 / 1–1–1 | 6 / yes / 3 / 1–0–0 |
+    | 150×42 | 47×20 | 5 / no / 3 / 1–1–1 | 6 / yes / 3 / 1–1–0 |
+    | 160×45 | 51×22 | 7 / yes / 3 / 1–1–1 | unchanged |
+    | 200×50 | 63×25 | 10 / yes / 3 / 1–1–1 | unchanged |
+    | 240×70 | 76×38 | 17 / yes / 3 / 1–1–4 | unchanged |
+
+  - **Tests:** `tests/test_combat_view.py` allows Run to be 3 rows or 1, and adds three tests: the expected layout for box heights 16–22, normal arena spacing for heights 16–30, and layouts that already had 6+ arena rows are identical to records taken from the old code before editing. Full Directed suite (`python3.12 -m unittest discover -s collab-version/tests -t collab-version`): 589 run, 589 passed (586 before). No other test file needed changing. `make check-original` → `OK`.
+  - **Not checked:** the demo (`tools/demo_combat.py`) and the game in a real terminal; the owner checks those.
+  - **Not live** until `make deploy-terminal`.
+- **Who did the work:** Claude Code (ticket B3-CC-F); request and decision by Owner.
+- **Evidence:** `collab-version/ui/combat_view.py`, `collab-version/tests/test_combat_view.py`, `docs/collab/COLLAB_LOG.md` (Changes after wrap-up), `docs/tickets/B3-CC-F-combat-spacing.md`.
+- **Why it matters:** The owner's request changed Directed after the Collab record and the comparison table were closed, so the change is logged separately and not counted in their numbers.
+
+### 2026-12-10 — Site: full-screen button on the terminal (Stage 10b item, done early)
+- **What:** The owner asked for a small icon in the bottom-right corner of the terminal that fills the screen with it, and pressing it again returns to the normal page. Claude Code added it to the player page in `site/index.html`, `site/style.css` and `site/app.js`.
+  - **The button.** It is a small, dim icon in the terminal frame's bottom-right corner that brightens on hover and keyboard focus. Clicking it puts the terminal in the browser's real full-screen mode, with only the terminal (and the button) visible. Clicking it again, or pressing Esc, returns to the normal page with the About panel. The icon switches between "expand" and "collapse", and its label between "Full screen" and "Exit full screen". The terminal fills the screen, so ttyd fits more columns and rows and the game gets more room. That's the same effect as zooming out.
+  - **All six versions.** It is page chrome on the shared player page. It applies to Original, Repaired, Run A, Run B, Run C and Directed without changing any version's code. `original-version/` is untouched (`make check-original` → `OK`).
+  - **Structure.** The terminal slot is wrapped in `#terminal-wrap` with the button beside it, because Play and Restart replace the slot's contents. The wrap is what goes full screen, so Restart keeps you in full screen with a fresh game. Back to versions leaves full screen first.
+  - **In-window fallback.** Where the browser can't make an element full screen (iPhone Safari), or the request fails, the terminal fills the browser window instead, and the same button undoes it.
+  - **Esc in full screen.** The browser takes Esc to leave full screen, so it may not reach the game. Directed uses Esc to close the inventory; `i` still toggles it.
+  - **Checks.**
+    - `node --check site/app.js` passes.
+    - Served locally, the page, `style.css`, `app.js`, `config.js` and `versions.json` returned HTTP 200, and the new markup is in the page.
+    - In Claude Code's built-in browser, with no terminal server running, these worked:
+      - the icon's placement;
+      - the in-window fallback, including the icon and label switching;
+      - a real click returning to the normal page;
+      - Restart staying expanded with a new frame;
+      - Back while expanded resetting to the version list;
+      - no console errors.
+    - The browser's own full-screen mode could not be tested there, because that browser never completes a click's full-screen request. Whether ttyd refits and whether typing works right away also need the terminal server. The owner tests these in Chrome and Safari.
+  - **No keyboard shortcut.** Keys typed in the terminal go to the game.
+  - Live after the next Netlify drop.
+- **Who did the work:** Claude Code (ticket B3-CC-G); request by Owner; design details by Claude (chat).
+- **Evidence:** `site/index.html`, `site/style.css`, `site/app.js`, `docs/tickets/B3-CC-G-fullscreen-button.md`.
+- **Why it matters:** Players can give any version the whole screen without zooming out. The fallback keeps the button working on phones. Every version's code stays as it was.

@@ -33,7 +33,13 @@
       </div>
       <p class="hint">Click inside the terminal before typing.</p>
       <div class="player-body">
-        <div id="terminal-slot" class="terminal-slot"></div>
+        <div id="terminal-wrap" class="terminal-wrap">
+          <div id="terminal-slot" class="terminal-slot"></div>
+          <button type="button" id="fullscreen" class="fullscreen-toggle" aria-label="Full screen" title="Full screen">
+            <svg class="icon-enter" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/></svg>
+            <svg class="icon-exit" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+          </button>
+        </div>
         <aside id="about" class="about" aria-label="About this version"></aside>
       </div>
     </section>

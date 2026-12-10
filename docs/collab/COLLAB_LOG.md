@@ -252,3 +252,12 @@ The owner also created and removed all worktrees and branches by hand (`git work
 Rows 18, 36, 72, 81, 96 and 100 were accepted and later reversed or changed by a new Owner row (56, 61, 79, 84, 108, 110). Under the owner's rules they stay "accept".
 
 **Run-file audit** (`docs/evidence/collab/RUN_ACCESS_AUDIT.md`): In the 4 surviving logs, no Collab session read a run file. One call, at Dec 10 01:40 in session 4, listed the three run folders' `main.py` files as containing the word "flash" (names only) and printed the vA/vB/vC ids, folders and status from `site/versions.json`. 23 of the 27 Collab sessions could not be audited because their logs were deleted, so run-file access in them is unknown.
+
+## Changes after wrap-up
+
+Made after the Collab record was closed (ticket B3-CC-E v2). Not counted in the Summary above or in the site's labor numbers.
+
+| # | Time | Proposed by | Proposal | Owner's decision | Owner's reason | Files changed |
+|---|---|---|---|---|---|---|
+| A1 | Dec 10 | Owner | In the combat box, keep the top part (names, icons, health bars) at normal spacing when the box is short, and squeeze the buttons together instead (ticket B3-CC-F) | accept | "I'd much rather the buttons be pressed down closer together, and the top part with the icons and health have normal spacing." | `collab-version/ui/combat_view.py`, `collab-version/tests/test_combat_view.py` |
+| A2 | Dec 10 | Claude (chat) | Run becomes one row on the smallest boxes, so the top part keeps full spacing there too (ticket B3-CC-F) | accept | not stated | `collab-version/ui/combat_view.py`, `collab-version/tests/test_combat_view.py` |

@@ -206,7 +206,10 @@ class TestLayout(unittest.TestCase):
             self.assertTrue(r.x >= inner.x and r.right <= inner.right, (name, r, box))
             self.assertTrue(r.y >= lay.arena.bottom, (name, r))
             self.assertTrue(r.bottom <= lay.tooltip_y, (name, r, lay.tooltip_y))
-            self.assertEqual(r.h, 3)
+            if name == "run":                                 # Run may be compact (B3-CC-F)
+                self.assertIn(r.h, (cv.BUTTON_H, cv.COMPACT_RUN_H), (name, r, box))
+            else:
+                self.assertEqual(r.h, cv.BUTTON_H, (name, r, box))
         # 2x2 grid
         self.assertEqual(b["attack"].y, b["block"].y)
         self.assertEqual(b["heal"].y, b["focus"].y)
@@ -245,6 +248,101 @@ class TestLayout(unittest.TestCase):
         lay = self.check(box)
         self.assertLessEqual(lay.arena.bottom, box.y + box.h // 2 + 2)
         self.assertIsNotNone(lay.label_y)
+
+
+def _gaps(lay):
+    """(between the grid rows, before Run, after Run) for a CombatLayout."""
+    b = lay.buttons
+    return (b["heal"].y - b["attack"].bottom, b["run"].y - b["heal"].bottom,
+            lay.tooltip_y - b["run"].bottom)
+
+
+def _flat(lay):
+    """A CombatLayout as a flat tuple, in the order of TestSpacing.OLD_BOXES."""
+    a = lay.arena
+    out = [a.x, a.y, a.w, a.h, lay.ground_y, lay.symbol_y, lay.bar_y, lay.label_y,
+           lay.tooltip_y, lay.tooltip_lines]
+    for name in cv.ACTIONS:
+        r = lay.buttons[name]
+        out += [r.x, r.y, r.w, r.h]
+    return tuple(out)
+
+
+class TestSpacing(unittest.TestCase):
+    """B3-CC-F: the arena keeps its normal spacing (ARENA_FULL rows, names row) before
+    the buttons get gaps; Run goes to one row when full height would squash the arena."""
+
+    # box height -> arena rows, names row, Run height, gaps (grid / before Run / after Run)
+    EXPECTED = {
+        16: (6, True, 1, (0, 0, 0)),
+        17: (6, True, 1, (1, 0, 0)),
+        18: (6, True, 3, (0, 0, 0)),
+        19: (6, True, 3, (1, 0, 0)),
+        20: (6, True, 3, (1, 1, 0)),
+        21: (6, True, 3, (1, 1, 1)),
+        22: (7, True, 3, (1, 1, 1)),
+    }
+
+    # compute_layout's output before B3-CC-F (recorded with the old code) for every
+    # layout that already had ARENA_FULL or more arena rows; these must not change.
+    # (h, tip_lines) for Rect(10, 5, 46, h) -> arena x,y,w,h, ground_y, symbol_y, bar_y,
+    # label_y, tooltip_y, tooltip_lines, then x,y,w,h of attack, block, heal, focus, run
+    OLD_BOXES = {
+        (21, 1): (11, 6, 44, 6, 11, 10, 8, 7, 24, 1, 12, 12, 20, 3, 34, 12, 20, 3, 12, 16, 20, 3, 34, 16, 20, 3, 26, 20, 13, 3),
+        (22, 1): (11, 6, 44, 7, 12, 11, 9, 8, 25, 1, 12, 13, 20, 3, 34, 13, 20, 3, 12, 17, 20, 3, 34, 17, 20, 3, 26, 21, 13, 3),
+        (22, 2): (11, 6, 44, 6, 11, 10, 8, 7, 24, 2, 12, 12, 20, 3, 34, 12, 20, 3, 12, 16, 20, 3, 34, 16, 20, 3, 26, 20, 13, 3),
+        (23, 1): (11, 6, 44, 8, 12, 11, 9, 8, 26, 1, 12, 14, 20, 3, 34, 14, 20, 3, 12, 18, 20, 3, 34, 18, 20, 3, 26, 22, 13, 3),
+        (23, 2): (11, 6, 44, 7, 12, 11, 9, 8, 25, 2, 12, 13, 20, 3, 34, 13, 20, 3, 12, 17, 20, 3, 34, 17, 20, 3, 26, 21, 13, 3),
+        (23, 3): (11, 6, 44, 6, 11, 10, 8, 7, 24, 3, 12, 12, 20, 3, 34, 12, 20, 3, 12, 16, 20, 3, 34, 16, 20, 3, 26, 20, 13, 3),
+        (24, 1): (11, 6, 44, 9, 13, 12, 10, 9, 27, 1, 12, 15, 20, 3, 34, 15, 20, 3, 12, 19, 20, 3, 34, 19, 20, 3, 26, 23, 13, 3),
+        (24, 2): (11, 6, 44, 8, 12, 11, 9, 8, 26, 2, 12, 14, 20, 3, 34, 14, 20, 3, 12, 18, 20, 3, 34, 18, 20, 3, 26, 22, 13, 3),
+        (24, 3): (11, 6, 44, 7, 12, 11, 9, 8, 25, 3, 12, 13, 20, 3, 34, 13, 20, 3, 12, 17, 20, 3, 34, 17, 20, 3, 26, 21, 13, 3),
+        (25, 1): (11, 6, 44, 10, 13, 12, 10, 9, 28, 1, 12, 16, 20, 3, 34, 16, 20, 3, 12, 20, 20, 3, 34, 20, 20, 3, 26, 24, 13, 3),
+        (25, 2): (11, 6, 44, 9, 13, 12, 10, 9, 27, 2, 12, 15, 20, 3, 34, 15, 20, 3, 12, 19, 20, 3, 34, 19, 20, 3, 26, 23, 13, 3),
+        (25, 3): (11, 6, 44, 8, 12, 11, 9, 8, 26, 3, 12, 14, 20, 3, 34, 14, 20, 3, 12, 18, 20, 3, 34, 18, 20, 3, 26, 22, 13, 3),
+        (26, 1): (11, 6, 44, 11, 14, 13, 11, 10, 29, 1, 12, 17, 20, 3, 34, 17, 20, 3, 12, 21, 20, 3, 34, 21, 20, 3, 26, 25, 13, 3),
+        (26, 2): (11, 6, 44, 10, 13, 12, 10, 9, 28, 2, 12, 16, 20, 3, 34, 16, 20, 3, 12, 20, 20, 3, 34, 20, 20, 3, 26, 24, 13, 3),
+        (26, 3): (11, 6, 44, 9, 13, 12, 10, 9, 27, 3, 12, 15, 20, 3, 34, 15, 20, 3, 12, 19, 20, 3, 34, 19, 20, 3, 26, 23, 13, 3),
+        (27, 1): (11, 6, 44, 12, 14, 13, 11, 10, 30, 1, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+        (27, 2): (11, 6, 44, 11, 14, 13, 11, 10, 29, 2, 12, 17, 20, 3, 34, 17, 20, 3, 12, 21, 20, 3, 34, 21, 20, 3, 26, 25, 13, 3),
+        (27, 3): (11, 6, 44, 10, 13, 12, 10, 9, 28, 3, 12, 16, 20, 3, 34, 16, 20, 3, 12, 20, 20, 3, 34, 20, 20, 3, 26, 24, 13, 3),
+        (28, 1): (11, 6, 44, 12, 14, 13, 11, 10, 31, 1, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+        (28, 2): (11, 6, 44, 12, 14, 13, 11, 10, 30, 2, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+        (28, 3): (11, 6, 44, 11, 14, 13, 11, 10, 29, 3, 12, 17, 20, 3, 34, 17, 20, 3, 12, 21, 20, 3, 34, 21, 20, 3, 26, 25, 13, 3),
+        (29, 1): (11, 6, 44, 13, 15, 14, 12, 11, 32, 1, 12, 19, 20, 3, 34, 19, 20, 3, 12, 23, 20, 3, 34, 23, 20, 3, 26, 27, 13, 3),
+        (29, 2): (11, 6, 44, 12, 14, 13, 11, 10, 31, 2, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+        (29, 3): (11, 6, 44, 12, 14, 13, 11, 10, 30, 3, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+        (30, 1): (11, 6, 44, 13, 15, 14, 12, 11, 33, 1, 12, 20, 20, 3, 34, 20, 20, 3, 12, 24, 20, 3, 34, 24, 20, 3, 26, 28, 13, 3),
+        (30, 2): (11, 6, 44, 13, 15, 14, 12, 11, 32, 2, 12, 19, 20, 3, 34, 19, 20, 3, 12, 23, 20, 3, 34, 23, 20, 3, 26, 27, 13, 3),
+        (30, 3): (11, 6, 44, 12, 14, 13, 11, 10, 31, 3, 12, 18, 20, 3, 34, 18, 20, 3, 12, 22, 20, 3, 34, 22, 20, 3, 26, 26, 13, 3),
+    }
+    # (cols, rows) -> the same, for Layout(cols, rows).overlay (one help row)
+    OLD_WINDOWS = {
+        (200, 50): (120, 9, 61, 10, 16, 15, 13, 12, 31, 1, 129, 19, 20, 3, 151, 19, 20, 3, 129, 23, 20, 3, 151, 23, 20, 3, 144, 27, 13, 3),
+        (240, 70): (143, 12, 74, 17, 23, 22, 20, 19, 47, 1, 159, 32, 20, 3, 181, 32, 20, 3, 159, 36, 20, 3, 181, 36, 20, 3, 173, 40, 13, 3),
+    }
+
+    def test_table_one_help_line(self):
+        for h, (arena_h, names, run_h, gaps) in self.EXPECTED.items():
+            lay = cv.compute_layout(Rect(10, 5, 46, h), 1)
+            self.assertEqual(lay.arena.h, arena_h, h)
+            self.assertEqual(lay.label_y is not None, names, h)
+            self.assertEqual(lay.buttons["run"].h, run_h, h)
+            self.assertEqual(_gaps(lay), gaps, h)
+
+    def test_top_part_keeps_normal_spacing(self):
+        for h in range(16, 31):
+            lay = cv.compute_layout(Rect(10, 5, 46, h), 1)
+            self.assertGreaterEqual(lay.arena.h, cv.ARENA_FULL, h)
+            self.assertIsNotNone(lay.label_y, h)
+            self.assertEqual(lay.bar_y, lay.symbol_y - 2, h)
+
+    def test_roomy_layouts_unchanged(self):
+        for (h, tips), old in self.OLD_BOXES.items():
+            self.assertEqual(_flat(cv.compute_layout(Rect(10, 5, 46, h), tips)), old, (h, tips))
+        for (cols, rows), old in self.OLD_WINDOWS.items():
+            lay = cv.compute_layout(Layout(cols, rows).overlay, old[9])
+            self.assertEqual(_flat(lay), old, (cols, rows))
 
 
 # ---------------------------------------------------------------------------------------
