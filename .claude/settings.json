@@ -15,7 +15,7 @@
       "Bash(git rm:*)",
       "Bash(git mv:*)",
       "Bash(git clean:*)",
-      "Bash(git config:*)",
+      "Bash(git config:*)"
     ]
   },
   "worktree": {
