@@ -18,3 +18,6 @@ scratch/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Claude Code worktrees (one per parallel ticket session)
+.claude/worktrees/
