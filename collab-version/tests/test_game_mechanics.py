@@ -134,6 +134,40 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(text.startswith(f"You hit the {animal}!"))
         self.assertLess(state.hunger, 12)
 
+    def eat_one(self, choice, rolls, hunger=12):
+        """Hunt or fish with random.randint giving `rolls` in order (animal, delay, then
+        the fish's or turtle's own roll). Returns (hunger taken off, state, result text)."""
+        from unittest import mock
+        state = GameState(inventory=("Wristwatch", "Bow"), weapon="Stone Spear",
+                          weapon_dmg=4, hunger=hunger)
+        ui = ScriptedUI([choice, "hit"])
+        ui.start(state)
+        with mock.patch.object(mechanics.random, "randint", side_effect=list(rolls)):
+            mechanics.hunt(ui, state)
+        return hunger - state.hunger, state, ui.calls_named("hunt_result")[0][0]
+
+    def test_hunting_hunger_values(self):
+        # animals = ("deer", "rabbit", "duck", "boar"), picked by randint(0, 3)
+        for index, animal, food in ((1, "rabbit", 2), (2, "duck", 3), (0, "deer", 4), (3, "boar", 5)):
+            eaten, _, text = self.eat_one("Hunt", (index, 5))
+            self.assertEqual(eaten, food, animal)
+            self.assertTrue(text.startswith(f"You hit the {animal}!\nYou ate the {animal} and eased your hunger."))
+
+    def test_fishing_hunger_values(self):
+        for roll in (1, 2, 3):                        # a fish: -1 to -3, random as before
+            eaten, _, text = self.eat_one("Fish", (0, 5, roll))
+            self.assertEqual(eaten, roll)
+            self.assertTrue(text.startswith("You hit the fish!"))
+        for shards in (2, 3, 4):                      # a turtle: -3, plus 2-4 shell shards
+            eaten, state, text = self.eat_one("Fish", (1, 5, shards))
+            self.assertEqual(eaten, 3)
+            self.assertEqual(state.materials["turtle_shell"], shards)
+            self.assertIn(f"You also found {shards} turtleshell shards.", text)
+
+    def test_eating_never_goes_below_zero(self):
+        eaten, state, _ = self.eat_one("Hunt", (3, 5), hunger=2)   # boar -5 from 2
+        self.assertEqual((eaten, state.hunger), (2, 0))
+
     def test_hunt_early_and_late_messages(self):
         state = GameState(weapon="Stone Spear", weapon_dmg=4)
         ui = ScriptedUI(["Fish", "early", "Fish", "late"])

@@ -292,9 +292,9 @@ class TestStatusBox(UITest):
 
     def test_hp_pieces(self):
         self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20, "hp_cap": 17, "cap_reason": "Hungry"}),
-                         [("HP 17", "hp"), ("/20", "hp_max"), (" -3", "tag"), (" [Hungry]", "tag")])
+                         [("HP 17", "hp"), ("/20", "hp_max"), (" -3", "hp_cap"), (" [Hungry]", "tag")])
         self.assertEqual(hp_pieces({"hp": 12, "max_hp": 20, "hp_cap": 14, "cap_reason": "Starving"}),
-                         [("HP 12", "hp"), ("/20", "hp_max"), (" -6", "tag"), (" [Starving]", "tag")])
+                         [("HP 12", "hp"), ("/20", "hp_max"), (" -6", "hp_cap"), (" [Starving]", "tag")])
         self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20, "hp_cap": 20, "cap_reason": None}),
                          [("HP 17", "hp"), ("/20", "hp_max")])
         self.assertEqual(hp_pieces({"hp": 17, "max_hp": 20}), [("HP 17", "hp"), ("/20", "hp_max")])

@@ -172,6 +172,11 @@ def rest(ui, state) -> None:
 
 
 # ---- hunting ---------------------------------------------------------------------------
+HUNT_FOOD = {"rabbit": 2, "duck": 3, "deer": 4, "boar": 5}   # hunger each one takes off
+FISH_FOOD = (1, 3)           # a fish: random, inclusive
+TURTLE_FOOD = 3              # plus 2-4 turtle shell shards
+
+
 def hunt_intro(kind: str, animal: str) -> list[str]:
     """The lines the old game printed before "Hit enter to shoot!" (for the hunt views)."""
     if kind == "hunt":
@@ -215,21 +220,16 @@ def hunt(ui, state) -> None:
                  "The " + animal + " got away."]
     else:
         lines = ["You hit the " + animal + "!", "You ate the " + animal + " and eased your hunger."]
-        # Eating lowers hunger (never below 0): the HP cap goes up, but it doesn't heal
-        if animal == "deer":
-            state.eat(3)
-        elif animal == "rabbit":
-            state.eat(1)
-        elif animal == "duck":
-            state.eat(2)
-        elif animal == "boar":
-            state.eat(4)
+        # Eating lowers hunger (never below 0): the HP cap goes up, but it doesn't heal.
+        # rabbit -2, duck -3, deer -4, boar -5, fish -1 to -3, turtle -3 (+2-4 shards)
+        if animal in HUNT_FOOD:
+            state.eat(HUNT_FOOD[animal])
         elif animal == "fish":
-            state.eat(random.randint(1, 3))
+            state.eat(random.randint(FISH_FOOD[0], FISH_FOOD[1]))
         else:
             r = random.randint(2, 4)
             lines.append("You also found " + str(r) + " turtleshell shards.")
-            state.eat(2)
+            state.eat(TURTLE_FOOD)
             state.materials["turtle_shell"] += r
         lines.append("You are: " + hunger_word(state.hunger))
 

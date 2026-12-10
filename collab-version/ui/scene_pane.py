@@ -94,16 +94,18 @@ def sanity_of(s: dict) -> tuple[str, object]:
 
 def hp_pieces(s: dict) -> list[tuple[str, str]]:
     """"HP 17/20 -3 [Hungry]" as (text, cell) pieces (T12c): HP against the true max
-    (max_hp), then the cap's reduction (max_hp - hp_cap) and cap_reason, both "tag"
-    (always red). With no cap (hp_cap missing or not below max_hp) and no reason, just
-    "HP 17/20". cell "hp" follows HP's flash; "hp_max" ("/20") too."""
+    (max_hp), then the cap's reduction (max_hp - hp_cap) and cap_reason. The reduction
+    is cell "hp_cap": red, but it follows hp_cap's flash (green when the cap goes up);
+    the reason is "tag" (always red: cap_reason never flashes). With no cap (hp_cap
+    missing or not below max_hp) and no reason, just "HP 17/20". cell "hp" follows HP's
+    flash; "hp_max" ("/20") too."""
     top = s.get("max_hp")
     cap = s.get("hp_cap")
     if top is None:
         top = cap if cap is not None else 0
     pieces = [("HP " + fmt(s.get("hp", 0)), "hp"), ("/" + fmt(top), "hp_max")]
     if cap is not None and cap < top:
-        pieces.append((" -" + fmt(top - cap), "tag"))
+        pieces.append((" -" + fmt(top - cap), "hp_cap"))
     reason = s.get("cap_reason")
     if reason:
         pieces.append((" [" + str(reason) + "]", "tag"))
@@ -125,14 +127,18 @@ def health_segments(s: dict, room: int) -> list[tuple[str, str]]:
 
 
 def draw_pieces(term, x: int, y: int, end: int, pieces, color_of=None) -> int:
-    """Draws (text, cell) pieces from x, cut at `end`: "tag" in TAG_COLOR (bold), the
-    rest in color_of(cell) (default TEXT). Returns the x after the last piece."""
+    """Draws (text, cell) pieces from x, cut at `end`: "tag" in TAG_COLOR (bold),
+    "hp_cap" in TAG_COLOR (bold) unless color_of gives it a flash color, the rest in
+    color_of(cell) (default TEXT). Returns the x after the last piece."""
     for text, cell in pieces:
         text = text[: max(0, end - x)]
         if not text:
             break
         if cell == "tag":
             term.put(x, y, text, TAG_COLOR, bold=True)
+        elif cell == "hp_cap":
+            fg = color_of(cell) if color_of is not None else TEXT
+            term.put(x, y, text, TAG_COLOR if fg is TEXT else fg, bold=True)
         else:
             fg = color_of(cell) if color_of is not None else TEXT
             term.put(x, y, text, fg, bold=fg is not TEXT)

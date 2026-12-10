@@ -77,3 +77,8 @@ The collab version now opens in a split-screen terminal UI instead of scrolling 
 - At low sanity a well-timed shot while hunting or fishing can still miss. The animal's letter blinks and vanishes and the box says "You...missed?".
 - At low sanity, dark grey and black blotches sometimes spread over the picture, the status box and any open box, then fade again. At Unstable this happens about every 75 seconds, with one to three small blotches for four seconds. At Fractured it happens about every 40 seconds, with three to five larger blotches for seven seconds. They never cover more than a fifth (Unstable) or three fifths (Fractured) of the right half, and never appear during fades, deaths or the midnight sequence.
 - Story lines garbled by low sanity are drawn safely: long runs of symbols wrap at the edge of the story pane, and no stray formatting codes show.
+
+## Fixes after step 5
+
+- The red "-3" or "-6" in the Health row now flashes like the other numbers. When a meal raises your HP limit (for example from Starving to Hungry), it flashes green before turning red again, and when hunger lowers the limit it flashes red. The [Hungry] / [Starving] tag stays red. Before this fix the number was always red, so eating looked like it flashed red.
+- Food fills you up more: a rabbit takes 2 off your hunger, a duck 3, a deer 4 and a boar 5. A fish still takes off 1 to 3. A turtle takes off 3 and still gives 2 to 4 shell shards.
