@@ -43,3 +43,4 @@ Method: automated checks, diffs, session logs and code reading by Claude Code (t
 - **Human playthroughs** (D24) haven't happened yet for any version (Stage 10).
 
 Note (Dec 10, after this table was written): Directed's combat box layout changed (ticket B3-CC-F). Directed's line and test counts above are from before that change.
+Note (Dec 10, after this table was written): Directed's title screen now redraws on resize (ticket B3-CC-H).

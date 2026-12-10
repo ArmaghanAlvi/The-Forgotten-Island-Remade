@@ -1,6 +1,8 @@
 """The Forgotten Island (collab version): title screen, then the game.
 
-The title screen keeps the 2022 art and layout, centered in the terminal (T9). After it, FI_UI picks the UI
+The title screen keeps the 2022 art and layout, centered in the terminal (T9); when the terminal is
+resized while it is up, it redraws the title and the waiting prompt centered for the new width
+(B3-CC-H). After it, FI_UI picks the UI
 (tui | plain, default tui) and game.flow.run(ui) plays the game. FI_SEED seeds random.
 Without FI_UI, piped (non-terminal) input or output gets the plain UI, since the terminal
 UI needs a real terminal. FI_TEST_FAST=1 (tests only) makes every wait 0.
@@ -8,6 +10,7 @@ UI needs a real terminal. FI_TEST_FAST=1 (tests only) makes every wait 0.
 import os
 import random
 import shutil
+import signal
 import sys
 import textwrap
 import unicodedata
@@ -186,9 +189,43 @@ def centered_prompt(text, cols):
   return "\n".join(center_line(text, cols)) + "\n\n" + " " * max(0, cols // 2 - 3)
 
 
-def safe_input(string, *choices):
+# Which prompt the title screen is waiting on (MODE_PROMPT, START_PROMPT or None), so a
+# resize knows what to draw again under the title.
+_waiting_prompt = None
+
+# What `clear` sends: cursor home, erase the screen, erase the scrollback.
+CLEAR_SCREEN = "\x1b[H\x1b[2J\x1b[3J"
+
+
+def _prompt_text(prompt, cols):
+  """The waiting prompt exactly as input() was given it, for a width of `cols`."""
+  if prompt == START_PROMPT:
+    return "\n".join(center_line(START_PROMPT, cols))
+  return centered_prompt(prompt, cols)
+
+
+def redraw_title(signum=None, frame=None):
+  """SIGWINCH handler while the title is up: the title and the waiting prompt, centered for
+  the new width. It runs inside a signal handler, so it writes escape codes itself instead of
+  calling os.system("clear").
+
+  Known limitation: anything typed but not yet submitted when the window is resized stays in
+  the input buffer but isn't shown again after the redraw. Pressing Enter still submits it.
+  """
   cols = terminal_cols()
+  out = sys.stdout
+  out.write(CLEAR_SCREEN)
+  out.write("\n".join(title_lines(cols)) + "\n")
+  if _waiting_prompt is not None:
+    out.write(_prompt_text(_waiting_prompt, cols))
+  out.flush()
+
+
+def safe_input(string, *choices):
+  global _waiting_prompt
   while True:
+    cols = terminal_cols()        # measured on each attempt: the window may have been resized
+    _waiting_prompt = string
     #Makes any input lowercase
     safe_string = input(centered_prompt(string, cols)).lower().strip()
     if safe_string not in choices:
@@ -199,6 +236,7 @@ def safe_input(string, *choices):
 
 def title_screen():
   """Prints the title and how-to text and returns the text mode ("auto" or "manual")."""
+  global _waiting_prompt
   os.system("clear")
   cols = terminal_cols()
   try:
@@ -206,10 +244,20 @@ def title_screen():
   except SyntaxError:
     print("This will never be printed but thats fine, its for the grade.")
 
-  text_display = safe_input(MODE_PROMPT, "auto", "manual")
+  # Redraw on resize while the title is up; the previous handler comes back afterwards, so
+  # the terminal UI's own resize handling starts clean. No SIGWINCH (not Unix): no redraw.
+  winch = getattr(signal, "SIGWINCH", None)
+  previous = signal.signal(winch, redraw_title) if winch is not None else None
+  try:
+    text_display = safe_input(MODE_PROMPT, "auto", "manual")
 
-  #Allows the player to start the game
-  print(input("\n".join(center_line(START_PROMPT, cols))))
+    #Allows the player to start the game
+    _waiting_prompt = START_PROMPT
+    print(input(_prompt_text(START_PROMPT, terminal_cols())))
+  finally:
+    _waiting_prompt = None
+    if winch is not None:
+      signal.signal(winch, signal.SIG_DFL if previous is None else previous)  # None: set outside Python
   return text_display
 
 
