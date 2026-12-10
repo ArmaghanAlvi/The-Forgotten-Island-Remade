@@ -42,6 +42,13 @@ T12 (Step 5):
     come from game.mechanics.ENEMIES[enemy] when that has the enemy.
   - the enemy's focus_on amount is its stacked total; focus_off clears it. block_on's
     amount is its block; Block shows in the panel only while it is up.
+  - "streak" (T12b; who = "enemy", info = "attack" | "block" | "heal", amount = the value
+    the enemy's next action of that type would have): the panel shows that value in the
+    Attack / Heal row (and Block while it is up), with a ▲ while it is above the base
+    value: enemy_info's attack / heal (or game.mechanics.ENEMIES'); for Block,
+    enemy_info["block"] if given, else the fight's first block_on amount. Only a kind
+    that has had a streak event can show a ▲. Back at the base value the ▲ goes. No
+    animation in the box.
 
 All combat state lives in the module-level `_state`, reset by begin(). Every
 animation is stored with its start time, so whichever view is running (choose,
@@ -93,6 +100,8 @@ MAX_TIP_LINES = 3
 
 MISS_TEXT = "miss"
 TEMPERAMENT_SECONDS = 0.3    # a temperament change: just the panel highlight
+STREAK_SECONDS = 0.3         # a streak change (T12b): just the panel numbers
+STREAK_KINDS = ("attack", "block", "heal")
 
 ACTIONS = ["attack", "block", "heal", "focus", "run"]
 LABELS = {a: a.capitalize() for a in ACTIONS}
@@ -466,19 +475,21 @@ class Side:
 
 
 def enemy_numbers(name: str, info: dict | None) -> dict:
-    """{"temperament", "attack", "armor", "heal"} for the enemy panel: enemy_info (T11)
-    as given, else what game.mechanics.ENEMIES has for this enemy (no temperament)."""
+    """{"temperament", "attack", "armor", "heal", "block"} for the enemy panel: enemy_info
+    (T11) as given, else what game.mechanics.ENEMIES has for this enemy (no temperament).
+    "block" is only the base for a Block streak (T12b): enemy_info's if it has one, else
+    None (the table's block is the opening block, not what a block action gives)."""
     if info:
-        return {k: info.get(k) for k in ("temperament", "attack", "armor", "heal")}
+        return {k: info.get(k) for k in ("temperament", "attack", "armor", "heal", "block")}
     try:
         from game.mechanics import ENEMIES
         e = ENEMIES.get(name)
     except ImportError:
         e = None
     if e is None:
-        return {"temperament": None, "attack": None, "armor": None, "heal": None}
+        return {"temperament": None, "attack": None, "armor": None, "heal": None, "block": None}
     return {"temperament": None, "attack": getattr(e, "atk", None),
-            "armor": getattr(e, "armor", None), "heal": getattr(e, "heal", None)}
+            "armor": getattr(e, "armor", None), "heal": getattr(e, "heal", None), "block": None}
 
 
 class CombatState:
@@ -487,6 +498,8 @@ class CombatState:
         self.enemy = enemy or ""
         self.info = enemy_numbers(self.enemy, enemy_info)   # T12: the enemy panel
         self.temperament_at: float | None = None            # when it last changed
+        self.streak: dict = {}                              # T12b: kind -> next action's value
+        self.first_block: float | None = None               # the first block_on amount (a base)
         self.player = Side("@", float(player_hp), float(player_max))
         self.foe = Side(enemy_symbol(enemy), float(enemy_hp), float(enemy_max))
         self.group: ButtonGroup | None = None
@@ -533,7 +546,7 @@ def enemy_panel(st: "CombatState | None" = None, now: float | None = None) -> di
         return None
     foe = st.foe
     hp = foe.hp_at(now) if now is not None else foe.hp
-    return {
+    out = {
         "name": st.enemy, "temperament": st.info.get("temperament"),
         "temperament_at": st.temperament_at,
         "hp": hp, "max_hp": foe.max_hp,
@@ -542,6 +555,17 @@ def enemy_panel(st: "CombatState | None" = None, now: float | None = None) -> di
         "focus": foe.focus_amount if "focus" in foe.modes else 0,
         "block": foe.block_amount if "block" in foe.modes else None,
     }
+    # T12b: streaks. "<kind>_up" is True while the shown value is above the base.
+    for kind in STREAK_KINDS:
+        base = st.info.get(kind)
+        if kind == "block" and base is None:
+            base = st.first_block
+        if kind in st.streak and (kind != "block" or out["block"] is not None):
+            out[kind] = st.streak[kind]
+        value = out.get(kind)
+        out[kind + "_up"] = (kind in st.streak and value is not None and base is not None
+                             and value > base)
+    return out
 
 
 def reset() -> None:
@@ -803,6 +827,15 @@ def event(ui, who, kind, amount=0, hp=None, info=None) -> None:
     gets there. temperament (T12): the enemy panel shows `info`."""
     st = _state
     side = st.side(who)
+    if who == "enemy" and kind == "block_on" and st.first_block is None:
+        st.first_block = amount or 0             # a base for the Block streak (T12b)
+    if kind == "streak":
+        def start(now):
+            if who == "enemy" and info in STREAK_KINDS:
+                st.streak[info] = amount
+            return STREAK_SECONDS
+        ui.run(TimedView(st, start))
+        return
     if kind == "temperament":
         def start(now):
             st.info["temperament"] = info

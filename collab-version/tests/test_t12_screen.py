@@ -476,6 +476,127 @@ class TestEnemyPanel(UITest):
                                  ("focus", "Focus", "+0")])
 
 
+class TestEnemyStreak(UITest):
+    """T12b: combat_event("enemy", "streak", amount, info=kind)."""
+
+    INFO = {"temperament": "Aggressive", "attack": 2, "armor": 0, "heal": 1, "block": 2}
+
+    def right(self):
+        st = self.ui.layout.status
+        lw = (st.w + 1) // 2
+        return Rect(st.x + lw - 1, st.y, st.w - lw + 1, st.h)
+
+    def panel(self):
+        self.ui._render()
+        return self.text(self.right())
+
+    def mark_color(self, needle):
+        """The color of the ▲ at the end of `needle` in the enemy panel."""
+        self.ui._render()
+        x, y = self.find(self.right(), needle)
+        cell = self.term.get(x + len(needle) - 1, y)
+        self.assertEqual(cell[0], "▲")
+        return cell[1]
+
+    def test_attack_streak_shows_the_value_and_a_mark_in_its_color(self):
+        from ui.scene_pane import VALUE_COLORS
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        self.assertNotIn("▲", self.panel())
+        self.ui.combat_event("enemy", "streak", 3, info="attack")
+        self.assertIn("Attack 3▲", self.panel())
+        self.assertEqual(self.mark_color("Attack 3▲"), VALUE_COLORS["attack"])
+        self.ui.combat_event("enemy", "streak", 4, info="attack")
+        self.assertIn("Attack 4▲", self.panel())
+
+    def test_back_to_base_removes_the_mark(self):
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        self.ui.combat_event("enemy", "streak", 4, info="attack")
+        self.ui.combat_event("enemy", "streak", 2, info="attack")
+        text = self.panel()
+        self.assertIn("Attack 2", text)
+        self.assertNotIn("▲", text)
+
+    def test_heal_streak(self):
+        from ui.scene_pane import VALUE_COLORS
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        self.ui.combat_event("enemy", "streak", 3, info="heal")
+        self.assertIn("Heal 3▲", self.panel())
+        self.assertEqual(self.mark_color("Heal 3▲"), VALUE_COLORS["heal"])
+        self.assertNotIn("Attack 2▲", self.panel())
+
+    def test_block_streak_shows_only_while_block_is_up(self):
+        from ui.scene_pane import VALUE_COLORS
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        self.ui.combat_event("enemy", "streak", 3, info="block")
+        self.assertNotIn("Block", self.panel())
+        self.ui.combat_event("enemy", "block_on", 3)
+        self.assertIn("Block 3▲", self.panel())
+        self.assertEqual(self.mark_color("Block 3▲"), VALUE_COLORS["block"])
+        self.ui.combat_event("enemy", "streak", 2, info="block")
+        text = self.panel()
+        self.assertIn("Block 2", text)
+        self.assertNotIn("▲", text)
+        self.ui.combat_event("enemy", "block_off")
+        self.assertNotIn("Block", self.panel())
+
+    def test_block_base_is_the_first_block_without_enemy_info(self):
+        info = dict(self.INFO)
+        del info["block"]
+        self.ui.combat_begin("tribesman", 15, 15, 20, 20, info)
+        self.ui.combat_event("enemy", "block_on", 2)
+        self.assertNotIn("▲", self.panel())          # no streak yet: no mark
+        self.ui.combat_event("enemy", "streak", 3, info="block")
+        self.assertIn("Block 3▲", self.panel())
+
+    def test_no_mark_without_a_streak_event(self):
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, dict(self.INFO, block=1))
+        self.ui.combat_event("enemy", "block_on", 2)    # above the base, but no streak
+        self.assertNotIn("▲", self.panel())
+
+    def test_ignored_for_the_player_and_unknown_kinds(self):
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        self.ui.combat_event("player", "streak", 9, info="attack")
+        self.ui.combat_event("enemy", "streak", 9, info="focus")
+        text = self.panel()
+        self.assertNotIn("▲", text)
+        self.assertNotIn("9", text)
+
+    def test_streak_is_not_animated_in_the_box(self):
+        self.ui.combat_begin("goblin", 10, 10, 20, 20, self.INFO)
+        st = combat_view._state
+        self.ui.combat_event("enemy", "streak", 3, info="attack")
+        self.assertIsNone(st.slide)
+        self.assertEqual(st.foe.floats, [])
+        self.assertIsNone(st.foe.flash)
+
+    def test_everything_raised_still_fits_at_120x34(self):
+        self.ui.combat_begin("Guardian Beast", 100, 100, 20, 20,
+                             {"temperament": "Strong Willed", "attack": 8, "armor": 1, "heal": 5,
+                              "block": 3})
+        ui = self.ui
+        ui.combat_event("enemy", "focus_on", 16)
+        ui.combat_event("enemy", "block_on", 3)
+        ui.combat_event("enemy", "streak", 11, info="attack")
+        ui.combat_event("enemy", "streak", 8, info="heal")
+        ui.combat_event("enemy", "streak", 6, info="block")
+        text = self.panel()
+        for part in ("Strong Willed", "HP 100/100", "Attack 11▲", "Armor 1", "Heal 8▲",
+                     "Focus +16", "Block 6▲"):
+            self.assertIn(part, text)
+        r = self.right()
+        for y in range(r.y + 1, r.bottom - 1):              # borders intact
+            self.assertEqual(self.term.get(r.right - 1, y)[0], "│")
+            self.assertEqual(self.term.get(r.x, y)[0], "│")
+
+    def test_panel_rows(self):
+        head, items = enemy_panel_rows({"hp": 5, "max_hp": 5, "attack": 3, "attack_up": True,
+                                        "armor": 0, "heal": 1, "heal_up": False, "focus": 0,
+                                        "block": 2, "block_up": True})
+        self.assertEqual(items, [("attack", "Attack", "3▲"), ("armor", "Armor", "0"),
+                                 ("heal", "Heal", "1"), ("focus", "Focus", "+0"),
+                                 ("block", "Block", "2▲")])
+
+
 # ---------------------------------------------------------------------------------------
 # 5. Misses
 # ---------------------------------------------------------------------------------------

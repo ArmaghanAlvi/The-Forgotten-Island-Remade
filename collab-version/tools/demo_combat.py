@@ -8,7 +8,8 @@ Uses its own scripted rules, not game.mechanics, so every event type shows up:
   1. wolf: a full fight (damage, heal, blocked, block on/off, focus on/off for
      both sides), ending in a win
   2. fox: the player runs away (end "fled")
-  3. Guardian Beast: a boss fight with Run disabled, ending in a loss
+  3. goblin: its attacks, heals and blocks build streaks (T12b), shown with a ▲
+  4. Guardian Beast: a boss fight with Run disabled, ending in a loss
      (end "lose" returns at once; the demo then fades the right half like death())
 
 While a fight runs, the status box shows the Combat stats panel (T10): the
@@ -29,6 +30,11 @@ Block (only while up) on the right, updating live. Some attacks miss ("miss" eve
 the attacker still slides over, a dim "miss" shows by the target, nothing else
 changes). The enemy's focus stacks. In the boss fight its temperament changes once
 ("temperament" event), highlighted in the panel for a moment.
+
+Streaks (T12b): in the goblin fight, each time the goblin repeats an attack, heal or
+block, its next one of that kind gets stronger. The demo sends "streak" events with
+the next action's value; the enemy panel shows it with a small ▲ in the value's color
+while it is above the base, and the ▲ goes when the streak breaks.
 
 By default the player's choices are scripted too: the demo moves the mouse
 over the button (so its help text shows) and clicks it. Pass --play to choose
@@ -178,11 +184,37 @@ class ScriptedClicks(View):
 # ---------------------------------------------------------------------------------------
 #                                 Scripted fight rules
 # ---------------------------------------------------------------------------------------
+E_HEAL = 2          # the scripted enemies heal 2 and block 2 (their base values)
+E_BLOCK = 2
+
+
 def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2,
-          info=None, misses=(), enemy_misses=(), phase=None):
+          info=None, misses=(), enemy_misses=(), phase=None, streak=0):
     """A simplified fight that sends the same events as game.mechanics.fight.
     misses / enemy_misses: turn numbers on which that side's attack misses (T12).
-    phase: (turn, temperament) for a temperament change (T12)."""
+    phase: (turn, temperament) for a temperament change (T12).
+    streak: each repeat of an attack, heal or block makes the next one of that kind this
+    much stronger; any other action ends the streak (T12b, "streak" events)."""
+    base = {"attack": e_atk, "heal": E_HEAL, "block": E_BLOCK}
+    nxt = dict(base)                    # what the enemy's next action of each kind does
+    run_kind, run_len = None, 0
+
+    def after_enemy_action(act):
+        nonlocal run_kind, run_len
+        if not streak:
+            return
+        if act == run_kind:
+            run_len += 1
+        else:
+            run_kind, run_len = act, (1 if act in base else 0)
+        for kind in base:
+            value = base[kind] + (streak * run_len if kind == run_kind else 0)
+            if value != nxt[kind]:
+                nxt[kind] = value
+                if value > base[kind]:
+                    ui.log(f"The {name} is on a streak: its next {kind} is {fmt(value)}.")
+                combat_view.event(ui, "enemy", "streak", value, info=kind)
+
     fmt = combat_view.fmt_num
     e_max = e_hp
     hp = player_hp
@@ -259,7 +291,7 @@ def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2,
                     e_focus = 0
                     combat_view.event(ui, "enemy", "focus_off")
             elif act == "attack":
-                atk = e_atk + e_focus
+                atk = nxt["attack"] + e_focus
                 if block >= atk:
                     ui.log(f"You blocked the {name}'s attack.")
                     combat_view.event(ui, "player", "blocked", 0, hp)
@@ -277,17 +309,18 @@ def fight(ui, name, e_hp, e_atk, player_hp, enemy_script, can_run=True, p_atk=2,
                     combat_view.event(ui, "enemy", "focus_off")
             elif act == "heal":
                 before = e_hp
-                e_hp = min(e_max, e_hp + 2)
+                e_hp = min(e_max, e_hp + nxt["heal"])
                 ui.log(f"The {name} recovered {fmt(e_hp - before)} hp.")
                 combat_view.event(ui, "enemy", "heal", e_hp - before, e_hp)
             elif act == "block":
-                e_block = 2
+                e_block = nxt["block"]
                 ui.log(f"The {name} prepared to defend.")
                 combat_view.event(ui, "enemy", "block_on", e_block)
             elif act == "focus":
                 e_focus += 1                    # it stacks; the event carries the total (T12)
                 ui.log(f"The {name} focused its senses and gained +1 attack for one turn.")
                 combat_view.event(ui, "enemy", "focus_on", e_focus)
+            after_enemy_action(act)
     finally:
         ui.frozen = False
 
@@ -327,10 +360,21 @@ def main():
         ui.wait(0.8)
 
         ui.log("")
+        ui.log("Fight 3: a goblin on streaks. Watch its Attack, Heal and Block in the panel.")
+        ui.choices = ["attack"] * 20
+        results.append(("goblin", fight(ui, "goblin", 10, 2, 20,
+                                        ["attack", "attack", "attack", "heal", "heal", "block",
+                                         "block", "attack"],
+                                        info={"temperament": "Defensive", "attack": 2, "armor": 0,
+                                              "heal": E_HEAL, "block": E_BLOCK},
+                                        streak=1)))
+        ui.wait(0.8)
+
+        ui.log("")
         ui.state.weapon, ui.state.weapon_dmg = "Magic Spear", 6
         ui.state.armor_name, ui.state.armor = "Magic Tunic", 5
         ui.state.inventory = ui.state.inventory + ("Shield",)
-        ui.log("Fight 3: the Guardian Beast. Run is disabled (hover it to see why).")
+        ui.log("Fight 4: the Guardian Beast. Run is disabled (hover it to see why).")
         ui.choices = ["run", "attack", "focus", "attack", "attack", "attack", "attack", "attack"]
         result = fight(ui, "Guardian Beast", 100, 8, 20, ["focus", "attack", "attack"], can_run=False,
                        p_atk=6, info={"temperament": "Strong Willed", "attack": 8, "armor": 1,

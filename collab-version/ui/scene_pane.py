@@ -54,6 +54,7 @@ SHORT_LABELS = {"Attack": "Atk", "Block": "Blk", "Heal": "Heal", "Focus": "Foc",
 ENEMY_STAT_LABELS = (("attack", "Attack", ""), ("armor", "Armor", ""), ("heal", "Heal", ""),
                      ("focus", "Focus", "+"), ("block", "Block", ""))
 TAG_COLOR = BAD          # the [Hungry] / [Starving] tags (T12)
+STREAK_MARK = "▲"        # after an enemy number that a streak has raised (T12b), in its color
 MAX_SANITY = 20
 
 
@@ -315,7 +316,8 @@ def enemy_panel_rows(info: dict) -> tuple[list[tuple[str, str]], list]:
     head rows [("Temperament", "Aggressive"), ("HP", "12/16")] (Temperament only when
     known) and the stats items [(key, label, value)]: Attack, Armor, Heal (those that
     are known), Focus (the stacked total, "+0" when none) and Block (only while it is
-    up)."""
+    up). T12b: a value a streak has raised above its base (info["<key>_up"]) ends in
+    STREAK_MARK, drawn in the value's color."""
     head = []
     if info.get("temperament"):
         head.append(("Temperament", str(info["temperament"])))
@@ -327,7 +329,8 @@ def enemy_panel_rows(info: dict) -> tuple[list[tuple[str, str]], list]:
             value = value or 0
         if value is None:
             continue
-        items.append((key, label, prefix + _num(value)))
+        mark = STREAK_MARK if info.get(key + "_up") else ""
+        items.append((key, label, prefix + _num(value) + mark))
     return head, items
 
 
