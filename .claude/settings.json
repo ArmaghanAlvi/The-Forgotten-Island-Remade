@@ -16,11 +16,6 @@
       "Bash(git mv:*)",
       "Bash(git clean:*)",
       "Bash(git config:*)",
-      "Edit(/original-version/**)",
-      "Edit(/bugfix-version/**)",
-      "Edit(/claude-version/**)",
-      "Edit(/site/**)",
-      "Edit(/server/**)"
     ]
   },
   "worktree": {
