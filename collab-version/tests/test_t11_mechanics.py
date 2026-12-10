@@ -554,7 +554,8 @@ class TemperamentTests(unittest.TestCase):
             fight(ui, state, "fox")
             info = ui.calls_named("combat_begin")[0][5]
             seen[info["temperament"]] += 1
-            self.assertEqual(set(info), {"temperament", "attack", "armor", "heal"})
+            self.assertEqual(set(info), {"temperament", "attack", "armor", "heal", "block", "boss"})
+            self.assertEqual((info["block"], info["boss"]), (2.0, False))
         self.assertEqual(set(seen), set(TEMPERAMENTS))
         for t in TEMPERAMENTS:
             self.assertAlmostEqual(seen[t] / 2000, 0.2, delta=0.03)
@@ -567,10 +568,15 @@ class TemperamentTests(unittest.TestCase):
 
 class BossTests(unittest.TestCase):
     def test_phases_at_the_boundaries(self):
+        # T11c: 70-100% Strong Willed, 40-69% Defensive, 20-39% Serene, below 20% Aggressive
         want = {100: "Strong Willed", 70: "Strong Willed", 69.5: "Defensive", 69: "Defensive",
-                40: "Defensive", 39: "Aggressive", 20: "Aggressive", 19.5: "Serene", 1: "Serene"}
+                40: "Defensive", 39.5: "Serene", 39: "Serene", 20: "Serene", 19.5: "Aggressive",
+                19: "Aggressive", 1: "Aggressive", 0.5: "Aggressive"}
         for hp, t in want.items():
             self.assertEqual(boss_temperament(hp, 100), t, hp)
+        # the share of max HP, not the raw HP
+        self.assertEqual(boss_temperament(14, 20), "Strong Willed")
+        self.assertEqual(boss_temperament(13.9, 20), "Defensive")
 
     def boss_fight(self, state, answers, rolls):
         ui = ScriptedUI(answers)
@@ -589,13 +595,14 @@ class BossTests(unittest.TestCase):
         state = GameState(hunger=0, hp=20, weapon="Test Blade", weapon_dmg=32)
         ui = self.boss_fight(state, ["attack", "attack", "attack"], ["focus", "focus"])
         self.assertEqual(ui.calls_named("combat_begin")[0][5],
-                         {"temperament": "Strong Willed", "attack": 8.0, "armor": 1.0, "heal": 5.0})
+                         {"temperament": "Strong Willed", "attack": 8.0, "armor": 1.0, "heal": 5.0,
+                          "block": 2.0, "boss": True})
         # 100 - (32 - 3 block - 1 armor) = 72: still Strong Willed; 72 - 31 = 41: Defensive;
-        # 41 - 31 = 10: Serene (a phase can be skipped)
+        # 41 - 31 = 10: Aggressive (a phase can be skipped)
         self.assertEqual([e for e in events(ui, "enemy") if e[1] in ("damage", "temperament")],
                          [("enemy", "damage", 28, 72), ("enemy", "damage", 31, 41),
                           ("enemy", "temperament", "Defensive"),
-                          ("enemy", "damage", 31, 10), ("enemy", "temperament", "Serene")])
+                          ("enemy", "damage", 31, 10), ("enemy", "temperament", "Aggressive")])
 
     def test_focus_cap_is_three_stacks(self):
         state = GameState(hunger=0, hp=20, weapon="Magic Spear", weapon_dmg=8)
@@ -747,6 +754,231 @@ class StreakTests(unittest.TestCase):
             self.assertEqual([e[2] for e in events(ui, "player") if e[1] == "damage"], [14, 4, 4], t)
             self.assertEqual(self.streaks(ui), [], t)
 
+
+
+# ---------------------------------------------------------------------------------------
+#                       T11c: boss phases, buffs and gear checks
+# ---------------------------------------------------------------------------------------
+def scripted_fight(name, answers, rolls, state, temperament="Erratic", weights_seen=None):
+    """A real fight with the enemy's rolls (and a normal enemy's temperament) fixed. Ends when
+    the answers or the rolls run out, or the fight is over."""
+    ui = ScriptedUI(answers)
+    ui.start(state)
+    rest = list(rolls)
+
+    def roll(weights):
+        if weights_seen is not None:
+            weights_seen.append(dict(weights))
+        return rest.pop(0)
+
+    with mock.patch.object(mechanics.random, "choice", return_value=temperament), \
+            mock.patch.object(mechanics, "roll_enemy_action", side_effect=roll):
+        random.seed(0)
+        with contextlib.suppress(OutOfAnswers, IndexError):
+            fight(ui, state, name)
+    return ui
+
+
+class BossPhaseTests(unittest.TestCase):
+    """T11c: the Guardian Beast's phase follows its current HP, both ways."""
+
+    def phase_fight(self, weights_seen=None):
+        # Test Blade 30 against armor 1 (and the boss's starting block 3 on the first hit).
+        # 100 -> 74 (Strong Willed) -> 45 (Defensive) -> 16 (Aggressive, Serene skipped);
+        # then heals of 5, 6, 7, 8 (a +1 streak): 21 (Serene), 27, 34, 42 (Defensive).
+        state = GameState(hunger=0, hp=20, weapon="Test Blade", weapon_dmg=30)
+        return scripted_fight(BOSS, ["attack"] * 3 + ["block"] * 3,
+                              ["focus", "focus", "heal", "heal", "heal", "heal"],
+                              state, weights_seen=weights_seen)
+
+    def test_phase_events_both_ways_right_after_the_change(self):
+        ui = self.phase_fight()
+        evs = events(ui, "enemy")
+        self.assertEqual([e for e in evs if e[1] in ("damage", "heal", "temperament")],
+                         [("enemy", "damage", 26, 74),
+                          ("enemy", "damage", 29, 45), ("enemy", "temperament", "Defensive"),
+                          ("enemy", "damage", 29, 16), ("enemy", "temperament", "Aggressive"),
+                          ("enemy", "heal", 5, 21), ("enemy", "temperament", "Serene"),
+                          ("enemy", "heal", 6, 27), ("enemy", "heal", 7, 34),
+                          ("enemy", "heal", 8, 42), ("enemy", "temperament", "Defensive")])
+        # each phase event is the very next UI call after the damage or heal that caused it
+        calls = [c for c in ui.calls if c[0] == "combat_event"]
+        for i, (_, args) in enumerate(calls):
+            if args[1] == "temperament":
+                self.assertIn(calls[i - 1][1][1], ("damage", "heal"), i)
+
+    def test_rolls_use_the_current_phase_weights(self):
+        seen = []
+        self.phase_fight(seen)
+        # the boss's HP and stacked focus at each of its 6 turns
+        turns = [(74, 0, "Strong Willed"), (45, 5, "Defensive"), (16, 10, "Aggressive"),
+                 (21, 10, "Serene"), (27, 10, "Serene"), (34, 10, "Serene")]
+        self.assertEqual(len(seen), len(turns))
+        for got, (hp, focus, phase) in zip(seen, turns):
+            self.assertEqual(got, enemy_weights(BOSS, phase, hp, 100, focus), (hp, phase))
+        self.assertEqual(max(seen[0], key=seen[0].get), "focus")    # Strong Willed favors focus
+        self.assertEqual(max(seen[2], key=seen[2].get), "attack")   # Aggressive
+        self.assertEqual(max(seen[3], key=seen[3].get), "heal")     # Serene
+
+    def test_heal_back_up_to_strong_willed(self):
+        # 100 - 27 = 73, then a 6 hit leaves 68 (Defensive); a heal of 5 is back to 73
+        state = GameState(hunger=0, hp=20, weapon="Test Blade", weapon_dmg=31)
+        ui = scripted_fight(BOSS, ["attack"] * 2 + ["block"],
+                            ["focus", "focus", "heal"], state)
+        self.assertEqual([e for e in events(ui, "enemy") if e[1] in ("damage", "heal", "temperament")],
+                         [("enemy", "damage", 27, 73), ("enemy", "damage", 30, 43),
+                          ("enemy", "temperament", "Defensive"),
+                          ("enemy", "heal", 5, 48)])
+        state = GameState(hunger=0, hp=20, weapon="Test Blade", weapon_dmg=9)
+        # 100 - 5 = 95; then hits of 8: 87, 79, 71, 63 (Defensive); heal 5: 68; heal 6: 74
+        ui = scripted_fight(BOSS, ["attack"] * 5 + ["block"] * 2,
+                            ["focus"] * 4 + ["block", "heal", "heal"], state)
+        phase = [e for e in events(ui, "enemy") if e[1] in ("heal", "temperament")]
+        self.assertEqual(phase, [("enemy", "temperament", "Defensive"),
+                                 ("enemy", "heal", 5, 68), ("enemy", "heal", 6, 74),
+                                 ("enemy", "temperament", "Strong Willed")])
+
+    def test_boss_rules_do_not_change_with_the_phase(self):
+        for phase in ("Strong Willed", "Defensive", "Serene", "Aggressive"):
+            self.assertEqual(mechanics.focus_after(BOSS, phase, 10), 15, phase)
+            self.assertEqual(mechanics.focus_after(BOSS, phase, 15), 15, phase)
+            self.assertEqual(mechanics.focus_after(BOSS, phase, 0), 5, phase)
+            for action, base in (("attack", 8), ("block", 2), ("heal", 5)):
+                self.assertEqual(mechanics.enemy_action_value(BOSS, phase, action, 4), base + 3, (phase, action))
+            self.assertEqual(mechanics.enemy_action_value(BOSS, phase, "attack", 40), 24, phase)
+
+
+class BuffOnlyTheOwnActionTests(unittest.TestCase):
+    """T11c: a temperament buffs only its own action; Strong Willed and Erratic none."""
+
+    def beast_fight(self, temperament):
+        # Test Blade 15 against the beast's starting block 2: 16 -> 3. Then the beast heals
+        # 5 times, attacks 5 times and blocks 5 times while the player blocks (2, no armor).
+        state = GameState(hunger=0, hp=1000, weapon="Test Blade", weapon_dmg=15)
+        return scripted_fight("beast", ["attack"] + ["block"] * 15,
+                              ["heal"] * 5 + ["attack"] * 5 + ["block"] * 5, state, temperament)
+
+    def test_only_the_favored_action_rises(self):
+        favored = {"Aggressive": "attack", "Defensive": "block", "Serene": "heal",
+                   "Strong Willed": None, "Erratic": None}
+        for t, own in favored.items():
+            with self.subTest(temperament=t):
+                ui = self.beast_fight(t)
+                enemy = events(ui, "enemy")
+                heals = [e[2] for e in enemy if e[1] == "heal"]
+                hits = [e[2] for e in events(ui, "player") if e[1] == "damage"]   # 6 - block 2
+                blocks = [e[2] for e in enemy if e[1] == "block_on"][1:]          # [0]: its start
+                self.assertEqual(len(heals), 5)
+                self.assertEqual(hits, [4, 7, 10, 13, 4] if own == "attack" else [4] * 5)
+                self.assertEqual(blocks, [2, 3, 4, 5, 2] if own == "block" else [2] * 5)
+                if own == "heal":
+                    # 3 -> 5 -> 8 -> 12, then +5 stops at 16 (max) and the last heal has no room
+                    self.assertEqual(heals, [2, 3, 4, 4, 0])
+                    # the 5th heal starts a new run (2), then an attack breaks it
+                    self.assertEqual([e[2] for e in enemy if e[1] == "streak"], [3, 4, 5, 2, 3, 2])
+                else:
+                    self.assertEqual(heals, [2] * 5)
+                infos = {e[3] for e in enemy if e[1] == "streak"}
+                self.assertEqual(infos, {own} if own else set())
+
+    def test_values_by_temperament_and_action(self):
+        for name in ("goblin", "zombie", "beast", "armored beast", "bear"):
+            for t in TEMPERAMENTS:
+                for action in ("attack", "block", "heal"):
+                    values = [mechanics.enemy_action_value(name, t, action, r) for r in range(1, 9)]
+                    own = mechanics.STREAK_ACTIONS.get(t) == action
+                    self.assertEqual(len(set(values)) > 1, own, (name, t, action))
+                    self.assertEqual(min(values), values[0], (name, t, action))
+
+
+class GearTests(unittest.TestCase):
+    """T11c: the player's numbers in real fight turns match the gear."""
+
+    def test_magic_spear_and_tunic(self):
+        # armored beast: armor 4, starting block 3; HP 16
+        state = GameState(hunger=0, hp=10, weapon="Magic Spear", weapon_dmg=8,
+                          armor_name="Magic Tunic", armor=5)
+        ui = scripted_fight("armored beast", ["attack", "attack", "focus", "attack", "heal"],
+                            ["block", "focus", "focus", "focus", "focus"], state)
+        dmg = [e[2:] for e in events(ui, "enemy") if e[1] == "damage"]
+        # 8 - (3 + 4) = 1; 8 - (2 + 4) = 2 (its Block action gives 2); focused 8 + 5 - 4 = 9
+        self.assertEqual(dmg, [(1, 15), (2, 13), (9, 4)])
+        self.assertIn(("player", "focus_on", 5), events(ui, "player"))
+        self.assertIn("You focus on your breathing and gain +5 attack for one turn.", ui.output)
+        self.assertIn(("player", "heal", 5, 15), events(ui, "player"))
+        self.assertIn("You take a moment to catch your breath. You recovered 5 hp and have 15/20 hp.", ui.output)
+        self.assertEqual({k: combat_stats(state)[k] for k in ("attack", "focus", "heal", "armor", "block")},
+                         {"attack": 8, "focus": 5, "heal": 5, "armor": 5, "block": 2})
+
+    def test_magic_tunic_heal_when_starving(self):
+        state = GameState(hunger=15, hp=5, weapon="Magic Spear", weapon_dmg=8,
+                          armor_name="Magic Tunic", armor=5)
+        ui = scripted_fight("armored beast", ["heal", "attack"], ["focus"], state)
+        self.assertIn(("player", "heal", 4, 9), events(ui, "player"))
+        self.assertIn("You take a moment to catch your breath. You recovered 4 hp and have 9/14 hp.",
+                      ui.output)
+        # Starving: attack 8 - 1 = 7, against armor 4 (its starting block is gone by then)
+        self.assertEqual([e[2:] for e in events(ui, "enemy") if e[1] == "damage"], [(3, 13)])
+        self.assertEqual(combat_stats(state)["attack"], 7)
+
+    def test_bone_spear_attack_3(self):
+        state = GameState(hunger=0, hp=20, weapon="Bone Spear", weapon_dmg=3,
+                          armor_name="Leather Tunic", armor=1)
+        ui = scripted_fight("wolf", ["attack", "attack"], ["focus"], state)
+        self.assertEqual([e[2:] for e in events(ui, "enemy") if e[1] == "damage"], [(3, 4), (3, 1)])
+        self.assertIn("You attacked the wolf. The wolf has 4/7 hp remaining.", ui.output)
+        self.assertEqual(combat_stats(state)["attack"], 3)
+
+    def test_shield_block_5(self):
+        # beast attack 6 against block 5 (2 + Shield 3), no armor: 1 gets through
+        state = GameState(hunger=0, hp=20, weapon="Stone Dagger", weapon_dmg=1, inventory=("Shield",))
+        ui = scripted_fight("beast", ["block", "block"], ["attack", "focus"], state)
+        self.assertEqual(events(ui, "player")[:3], [("player", "block_on", 5),
+                                                   ("player", "damage", 1, 19),
+                                                   ("player", "block_off")])
+        self.assertIn("The beast attacked you. You blocked 5 damage and have 19/20 hp remaining.", ui.output)
+        # with the Magic Tunic too, the Shield's 5 and the armor's 5 stop all 6
+        state = GameState(hunger=0, hp=20, weapon="Magic Spear", weapon_dmg=8,
+                          armor_name="Magic Tunic", armor=5, inventory=("Shield",))
+        ui = scripted_fight("beast", ["block"], ["attack"], state)
+        self.assertIn(("player", "blocked", 0, 20), events(ui, "player"))
+
+    def test_story_gear_numbers(self):
+        """The gear the story hands out has the numbers its text gives."""
+        seen = {}
+
+        class Recorder(ScriptedUI):
+            def note(inner):
+                st = inner.state
+                if st.weapon in ("Bone Spear", "Magic Spear"):
+                    seen.setdefault(st.weapon, (combat_stats(st), st.armor_name))
+
+            def set_scene(inner, scene):         # the first scene after the story hands it out
+                inner.note()
+                return super().set_scene(scene)
+
+            def combat_begin(inner, *args):
+                inner.note()
+                return super().combat_begin(*args)
+
+        from tests.test_game_flow import RoutePlayer, play
+
+        class Route(RoutePlayer, Recorder):
+            pass
+
+        for route, seed in (("fight", 1), ("talk", 46)):
+            ui = Route(route, limit=1000)
+            with contextlib.suppress(OutOfAnswers):
+                play(ui, seed)
+        def starving(stats):           # Starving takes 1 off attack and heal
+            return 1 if stats["penalty"] == "Starving" else 0
+
+        bone, armor = seen["Bone Spear"]
+        self.assertEqual((bone["attack"] + starving(bone), bone["focus"], bone["armor"], armor),
+                         (3, 2, 1, "Leather Tunic"))
+        magic, armor = seen["Magic Spear"]
+        self.assertEqual((magic["attack"] + starving(magic), magic["focus"], magic["armor"],
+                          magic["heal"] + starving(magic), armor), (8, 5, 5, 5, "Magic Tunic"))
 
 if __name__ == "__main__":
     unittest.main()

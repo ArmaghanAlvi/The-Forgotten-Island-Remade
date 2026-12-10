@@ -28,7 +28,7 @@ class CombatTests(unittest.TestCase):
         info = evs[0][5]
         self.assertIn(info["temperament"], mechanics.TEMPERAMENTS)
         self.assertEqual({k: v for k, v in info.items() if k != "temperament"},
-                         {"attack": 1.0, "armor": 0.0, "heal": 0.0})
+                         {"attack": 1.0, "armor": 0.0, "heal": 0.0, "block": 2.0, "boss": False})
         self.assertEqual([evs[0][:5]] + evs[1:], [
             ("fox", 5, 5, 20, 20),                    # combat_begin
             ("player", "block_on", 2),

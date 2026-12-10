@@ -105,7 +105,10 @@ class GameUI(ABC):
                      enemy_info: dict | None = None) -> None:
         """Start a fight. Also freezes the status box (shows the Combat stats panel).
         player_max is the player's current HP cap (T11). enemy_info (T11):
-        {"temperament": str, "attack": float, "armor": float, "heal": float}."""
+        {"temperament": str, "attack": float, "armor": float, "heal": float,
+        "block": float, "boss": bool}. T11c: "block" is what a Block action gives before
+        any streak buff (2); "boss" is True for the Guardian Beast, whose "temperament" is
+        its current phase."""
 
     @abstractmethod
     def combat_choose(self, can_run: bool) -> str:
@@ -119,7 +122,8 @@ class GameUI(ABC):
         kind: "damage" | "heal" | "blocked" | "block_on" | "block_off" | "focus_on" |
         "focus_off" | "miss" | "temperament" (T11) | "streak" (T11b). hp: new HP after the event.
         For who="enemy", focus_on's amount is the enemy's total stacked focus.
-        "temperament": who="enemy", info= the new temperament (the boss's phases).
+        "temperament": who="enemy", info= the new temperament (the boss's phase, either
+        direction; right after the damage or heal event that changed it).
         "streak" (T11b): who="enemy", info= "attack" | "block" | "heal", amount= the value the
         enemy's next action of that type would have (focus not included), sent when it changes.
         Returns after the animation (~0.5 s)."""

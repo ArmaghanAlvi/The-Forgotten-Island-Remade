@@ -131,7 +131,7 @@ class EndingTests(unittest.TestCase):
 
     def test_new_beginnings_ending(self):
         ui = RoutePlayer("talk")
-        state = play(ui, 27)     # T11b: a seed whose route beats the boss on day one
+        state = play(ui, 46)     # T11c: a seed whose route beats the boss on day one
         self.assertEqual(state.endings, {"new_beginnings"})
         self.assertIn(("Guardian Beast", 100, 100), [args[:3] for args in ui.calls_named("combat_begin")])
         self.assertIn((False,), ui.calls_named("combat_choose"))   # can't run from the boss
@@ -166,7 +166,7 @@ class EndingTests(unittest.TestCase):
 
         ui = Recorder("talk", last="Continue", limit=1000)
         with self.assertRaises(OutOfAnswers):
-            play(ui, 27)
+            play(ui, 46)
         self.assertIn("new_beginnings", ui.state.endings)
         self.assertIn((False,), ui.calls_named("ending_mode"))
         # first scene change after the ending: a new day at sanity 20 - 4, nothing counted
@@ -189,7 +189,7 @@ class EndingTests(unittest.TestCase):
                           death_count=3, restarts=2, sanity=17)
         ui = Recorder("talk", last="Play again", limit=1000)
         with self.assertRaises(OutOfAnswers):
-            play(ui, 27, state)
+            play(ui, 46, state)
         self.assertIn("You have unlocked all of the endings!", ui.output)
         # play again: back to the intro with a clean state that keeps the endings
         self.assertEqual(seen, [("beach", 0, 0, 1, 20, "manual", {"escape", "insanity", "new_beginnings"})])

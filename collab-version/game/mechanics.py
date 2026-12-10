@@ -396,9 +396,10 @@ TEMPERAMENT_FAVORS = {"Aggressive": "attack", "Defensive": "block", "Serene": "h
                       "Strong Willed": "focus"}           # Erratic favors nothing
 FAVORED_WEIGHT = 0.4
 OTHER_WEIGHT = 0.2
-# The Guardian Beast's temperament follows its HP (share of max): at least 70% Strong
-# Willed, 40-69% Defensive, 20-39% Aggressive, below 20% Serene.
-BOSS_PHASES = ((0.70, "Strong Willed"), (0.40, "Defensive"), (0.20, "Aggressive"), (0.0, "Serene"))
+# The Guardian Beast's temperament (its phase) follows its current HP (share of max),
+# checked after every change, so a heal can move it back to an earlier phase (T11c):
+# 70-100% Strong Willed, 40-69% Defensive, 20-39% Serene, below 20% Aggressive.
+BOSS_PHASES = ((0.70, "Strong Willed"), (0.40, "Defensive"), (0.20, "Serene"), (0.0, "Aggressive"))
 # ---- streaks and focus stacking (T11b) ----------------------------------------------
 # A run is the same enemy action several turns in a row. Its first action is normal; each
 # further repeat is one buff. Aggressive buffs attack, Defensive block, Serene heal: +50% of
@@ -605,10 +606,13 @@ def format_combat_help(stats: dict) -> dict[str, str]:
 
 
 def enemy_info(name: str, temperament: str) -> dict:
-    """What combat_begin shows about the enemy (UI_CONTRACT.md section 3)."""
+    """What combat_begin shows about the enemy (UI_CONTRACT.md section 3). "block" is what
+    a Block action gives before any streak buff (T11c); "boss" is True for the Guardian
+    Beast, whose "temperament" is its current phase."""
     enemy = ENEMIES[name]
     return {"temperament": temperament, "attack": float(enemy.atk),
-            "armor": float(enemy.armor), "heal": float(enemy.heal)}
+            "armor": float(enemy.armor), "heal": float(enemy.heal),
+            "block": float(ENEMY_BLOCK), "boss": name == BOSS}
 
 
 def fight(ui, state, name: str) -> str:
@@ -635,7 +639,7 @@ def fight(ui, state, name: str) -> str:
     r_run = random.randint(1, 3)
 
     def new_phase(hp: float) -> None:
-        """The boss's temperament follows its HP: tell the UI when it changes."""
+        """The boss's phase follows its HP: tell the UI when it changes, either way."""
         nonlocal temperament
         if boss and hp > 0:
             now = boss_temperament(hp, e_max)
@@ -675,9 +679,11 @@ def fight(ui, state, name: str) -> str:
                     if stopped == 0:
                         ui.log(f"You attacked the {name}. The {name} has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
                         ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
+                        new_phase(e_hp)
                     elif stopped < dmg:
                         ui.log(f"You attacked the {name}. The {name} blocked {fmt(stopped)} damage, and has {fmt(e_hp)}/{fmt(e_max)} hp remaining.")
                         ui.combat_event("enemy", "damage", store_e_hp - e_hp, e_hp)
+                        new_phase(e_hp)
                     else:
                         ui.log(f"The {name} blocked your attack")
                         e_hp = store_e_hp
@@ -690,7 +696,6 @@ def fight(ui, state, name: str) -> str:
                 if e_hp <= 0:
                     _win(ui, state, name)
                     return "win"
-                new_phase(e_hp)
                 break
 
             elif choice == "heal":
