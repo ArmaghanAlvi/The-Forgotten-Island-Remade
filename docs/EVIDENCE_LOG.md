@@ -908,3 +908,20 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Claude Code (ticket B4-CC-C); request by Owner; method and color code by Claude (chat).
 - **Evidence:** `site/app.js`, `site/index.html`, `site/style.css`, `server/launch.py`, `collab-version/ui/term.py`, `collab-version/tests/test_light_theme.py`, `docs/RUNTIME_CONSTRAINTS.md`, `docs/collab/COLLAB_LOG.md` (Changes after wrap-up), `docs/COMPARISON.md`, `docs/tickets/B4-CC-C-terminal-themes.md`.
 - **Why it matters:** The same request needed no game change for five versions and a code change for Directed, because Directed is the only one that draws its own screen. The frame now also changes how the Original looks, so the log says what is the game and what is the frame.
+
+### 2026-12-17 — Site: intro lengthened to 10 seconds, title lowered, typed labels (post-submission)
+- **What:** Four small changes to the landing page. No game version's code changed.
+  - **Title lower.** The space above it is now `clamp(2.5rem, 6vh, 5rem)`, up from 1.25rem. The ticket suggested `8vh`, but at 1280x800 that put the bottom of Directed's Play button 12px below the window. With `6vh` (48px there) it fits with about 4px to spare. The light/dark button and the game page's small title didn't move.
+  - **Intro takes 10 seconds** instead of 3.7. Every time in it is multiplied by one value, `--intro-scale` in `site/style.css`, so the length can be changed in one place. The line now starts when "More human control" has finished typing.
+  - **A dot at both ends of the spectrum line,** on the finished page too.
+  - **The line's two labels are typed** one character at a time. Their full text is on the page from the start, so nothing shifts and screen readers get whole phrases.
+- **Checks:** in headless Chrome, in both themes, at 1280px and 360px wide.
+  - Every part started and ended within 0.03 s of the planned times, and the last one ended at 10.0 s. Frames halfway through each label showed whole characters only. Both labels and the line fit on one line at 360px, and there was no sideways scrolling.
+  - A click on the spot where Play was still hidden, or a key, at 1, 5 and 8 seconds jumped to the finished page and pressed nothing. A click on an option that is already showing skips the intro and also selects it, as before.
+  - With reduced motion on, the finished page showed at once. Play then Back didn't replay the intro (a blank page stood in for the terminal, so no game ran).
+  - `node --check site/app.js` passes. `make check-original` → `OK`.
+  - **Not checked:** Safari, Firefox, a real phone, a real screen reader (only Chrome's accessibility tree), the deployed site.
+- Live after the next Netlify drop.
+- **Who did the work:** Claude Code (ticket B4-CC-D); requests by Owner; exact timings worked out by Claude (chat).
+- **Evidence:** `site/style.css`, `site/app.js`.
+- **Why it matters:** The owner asked for the changes, a chat worked out the numbers, and Claude Code built and measured them. One suggested number (the space above the title) failed the ticket's own check and was changed.

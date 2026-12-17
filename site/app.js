@@ -80,8 +80,9 @@ applyTheme(currentTheme());
 
 // Intro. Plays once per page load, when versions.json is in (or has failed). Any click, tap or
 // key jumps to the end. The finished page is the normal CSS, so ending it is removing a class.
-// The last part ends at 3.7 s. The rest is slack for a late first frame; nothing changes on screen.
-const INTRO_MS = 4500;
+// The last part ends at about 8.5 s. The rest is slack for a late first frame; nothing changes on screen.
+// This must stay longer than 3.16 s times --intro-scale in style.css, or the end is cut off.
+const INTRO_MS = 9300;
 
 function startIntro() {
   if (!root.classList.contains("intro-wait")) return; // reduced motion, or the 2 s fallback ran
@@ -187,6 +188,9 @@ function renderModes() {
   document.title = data.title;
   els.left.textContent = data.spectrum.left;
   els.right.textContent = data.spectrum.right;
+  for (const label of [els.left, els.right]) {
+    label.style.setProperty("--chars", label.textContent.length); // the intro types it in this many steps
+  }
 
   data.modes.forEach((mode, index) => {
     const input = el("input", null, "sr-only");

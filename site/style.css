@@ -19,6 +19,9 @@
   --sign-wide: #1f86ff;
   --sign-near-opacity: 0.9;
   --sign-wide-opacity: 0.95;
+  /* Stretches the whole intro: its times below add up to 3.16 s, and this makes it about 8.5 s.
+     INTRO_MS in app.js must stay longer than 3.16 s times this. */
+  --intro-scale: 2.7027;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 :root[data-theme="light"] {
@@ -53,6 +56,7 @@ body {
 }
 
 header, main { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.5rem; }
+body:not(.playing) header { padding-top: clamp(2.5rem, 6vh, 5rem); } /* landing page only; Play still fits at 1280x800 */
 .hint, .muted { color: var(--muted); }
 .error { color: var(--error); }
 
@@ -134,16 +138,17 @@ header, main { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.5rem; }
   height: 1px;
   background: linear-gradient(to right, var(--muted), var(--accent));
 }
-.spectrum-line::before { /* the dot it starts with */
+.spectrum-line::before, .spectrum-line::after { /* a dot at each end */
   content: "";
   position: absolute;
   top: -3px;
-  left: 0;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--muted);
 }
+.spectrum-line::before { left: 0; }
+.spectrum-line::after { right: 0; background: var(--accent); } /* the color the line ends in */
 
 /* ---- Info panel. Every mode's panel sits in the same grid cell, so the cell is as tall as the
    tallest one and the page doesn't jump. visibility keeps the others from being pressed. ---- */
@@ -349,32 +354,37 @@ body.no-scroll { overflow: hidden; }
 }
 
 /* ---- Intro. The page's normal CSS is the finished state. "intro-wait" hides things until
-   versions.json is in; "intro-run" plays the animations; removing both skips to the end. ---- */
+   versions.json is in; "intro-run" plays the animations; removing both skips to the end.
+   Every time is multiplied by --intro-scale (at the top of this file). ---- */
 .intro-wait .title-art, .intro-wait #choices { visibility: hidden; }
-.intro-run .title-stone { animation: title-drop 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) both; will-change: transform, opacity; }
-.intro-run .title-sign { animation: sign-on 0.7s linear 0.85s both; }
+.intro-run .title-stone { animation: title-drop calc(0.8s * var(--intro-scale)) cubic-bezier(0.2, 0.8, 0.3, 1) both; will-change: transform, opacity; }
+.intro-run .title-sign { animation: sign-on calc(0.49s * var(--intro-scale)) linear calc(0.65s * var(--intro-scale)) both; } /* starts while the title settles, under 1px from landing */
 @keyframes title-drop {
   from { opacity: 0; transform: translateY(-70px); }
   to { opacity: 1; transform: none; }
 }
 /* Two dips, so never more than three flashes in a second. */
 @keyframes sign-on {
-  0%, 8% { opacity: 0; }
-  12%, 26% { opacity: 0.85; }
-  30%, 52% { opacity: 0.12; }
-  56%, 72% { opacity: 0.9; }
-  76%, 84% { opacity: 0.45; }
-  90%, 100% { opacity: 1; }
+  0%, 3.5% { opacity: 0; }
+  7.5%, 21.5% { opacity: 0.85; }
+  25.5%, 47.5% { opacity: 0.12; }
+  51.5%, 67.5% { opacity: 0.9; }
+  71.5%, 79.5% { opacity: 0.45; }
+  85.5%, 100% { opacity: 1; }
 }
 /* The rest of the page, in order. Parts start at visibility: hidden, not just see-through, so
    nothing can be pressed before it shows. */
-.intro-run .picker-box { animation: fade-in 0.15s 1.45s both, box-extend 0.45s cubic-bezier(0.3, 0.7, 0.2, 1) 1.6s both; }
-.intro-run .option { animation: fade-in 0.15s calc(2.05s + var(--i) * 0.1s) both; }
-.intro-run #spectrum-left { animation: fade-in 0.2s 2.55s both; }
-.intro-run .spectrum-line { animation: line-extend 0.45s 2.7s both; }
-.intro-run #spectrum-right { animation: fade-in 0.2s 3.1s both; }
-.intro-run .glass { animation: fade-in 0.25s 3.3s both; }
-.intro-run .info { animation: fade-in 0.25s 3.45s both; }
+.intro-run .picker-box {
+  animation:
+    fade-in calc(0.15s * var(--intro-scale)) calc(1.21s * var(--intro-scale)) both,
+    box-extend calc(0.45s * var(--intro-scale)) cubic-bezier(0.3, 0.7, 0.2, 1) calc(1.36s * var(--intro-scale)) both;
+}
+.intro-run .option { animation: fade-in calc(0.15s * var(--intro-scale)) calc((1.81s + var(--i) * 0.1s) * var(--intro-scale)) both; }
+.intro-run #spectrum-left { animation: type-in calc(0.12s * var(--intro-scale)) steps(var(--chars), end) calc(2.31s * var(--intro-scale)) backwards; }
+.intro-run .spectrum-line { animation: line-extend calc(0.21s * var(--intro-scale)) calc(2.43s * var(--intro-scale)) both; }
+.intro-run #spectrum-right { animation: type-in calc(0.12s * var(--intro-scale)) steps(var(--chars), end) calc(2.64s * var(--intro-scale)) backwards; }
+.intro-run .glass { animation: fade-in calc(0.25s * var(--intro-scale)) calc(2.76s * var(--intro-scale)) both; }
+.intro-run .info { animation: fade-in calc(0.25s * var(--intro-scale)) calc(2.91s * var(--intro-scale)) both; }
 @keyframes fade-in {
   from { opacity: 0; visibility: hidden; }
 }
@@ -383,10 +393,19 @@ body.no-scroll { overflow: hidden; }
   from { width: 58px; }
   to { width: 100%; }
 }
+/* Starts as the left dot alone; the right one shows when the line gets there. The clip ends past
+   the edges, so it can't shave either dot. */
 @keyframes line-extend {
-  0% { opacity: 0; clip-path: inset(-4px calc(100% - 7px) -4px 0); }
-  25% { opacity: 1; clip-path: inset(-4px calc(100% - 7px) -4px 0); }
-  100% { opacity: 1; clip-path: inset(-4px 0 -4px 0); }
+  0% { opacity: 0; clip-path: inset(-4px calc(100% - 7px) -4px -1px); }
+  25% { opacity: 1; clip-path: inset(-4px calc(100% - 7px) -4px -1px); }
+  100% { opacity: 1; clip-path: inset(-4px -1px -4px -1px); }
+}
+/* One character per step; app.js sets --chars. Works because the font is monospace and each label
+   is exactly as wide as its text. The text is all there from the start, so nothing moves.
+   Uses "backwards", not "both": held at its end, rounding can leave it one step, so one letter, short. */
+@keyframes type-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
 }
 
 .theme-toggle {
