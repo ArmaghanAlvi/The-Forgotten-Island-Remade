@@ -81,17 +81,26 @@
       </svg>
       </span>
     </h1>
-    <p class="lede">Every version below starts from the same beach. Choose one to play.</p>
   </header>
 
   <main>
     <section id="chooser" aria-label="Versions">
-      <div class="spectrum" aria-hidden="true">
-        <span id="spectrum-left"></span>
-        <span class="spectrum-line"></span>
-        <span id="spectrum-right"></span>
+      <!-- Hidden until versions.json is in, so a failed load doesn't leave an empty box. -->
+      <div id="choices" hidden>
+        <fieldset class="picker">
+          <legend class="sr-only">Choose a version</legend>
+          <!-- app.js adds one radio button per mode here, before the green selector. -->
+          <div id="picker-box" class="picker-box">
+            <span id="glass" class="glass" aria-hidden="true"></span>
+          </div>
+        </fieldset>
+        <div class="spectrum">
+          <span id="spectrum-left"></span>
+          <span class="spectrum-line" aria-hidden="true"></span>
+          <span id="spectrum-right"></span>
+        </div>
+        <div id="info" class="info"></div>
       </div>
-      <div id="modes" class="modes"></div>
       <p id="load-error" class="error" hidden></p>
     </section>
 

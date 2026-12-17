@@ -5,25 +5,29 @@
     {
       "id": "original",
       "label": "Original",
-      "blurb": "The game as I wrote it in 2022, unchanged.",
+      "description": "A text adventure the author wrote in Python on repl.it in 2022. The player wakes up on a beach with no memory and has to gather, craft, hunt and fight to survive. The code is unchanged since then, bugs included.",
+      "facts": ["Written", "Size", "Changes"],
       "versions": ["original"]
     },
     {
       "id": "repaired",
       "label": "Repaired",
-      "blurb": "Bug fixes only. Claude Code drafted each fix and I approved it.",
+      "description": "The 2022 game with bug fixes only. Claude Code went through a copy of it, wrote up 15 bugs and drafted a fix for each; the author approved all 15 and said how two of them should behave. One fix opens a route that always crashed in the original.",
+      "facts": ["Fix tickets approved", "Lines changed vs original"],
       "versions": ["bugfix"]
     },
     {
       "id": "directed",
       "label": "Directed",
-      "blurb": "Remade with Claude Code, with me making the decisions.",
+      "description": "The Repaired version remade with Claude Code, with the author making the decisions. The ideas came from both the author and Claude: much of the code's structure was proposed by Claude and accepted by the author. It plays in a split screen, with the story on the left and scene art, menus and fights on the right.",
+      "facts": ["Time", "Author's messages (claude.ai chat)", "Lines changed vs Repaired (game code)"],
       "versions": ["collab"]
     },
     {
       "id": "autonomous",
       "label": "Autonomous",
-      "blurb": "Claude Code working alone from one message, run three times.",
+      "description": "Claude Code working alone, three separate times. Each run started from the Repaired version with the same single message: improve the game, and decide what that means. The author sent nothing else. All three restructured the game's main loop and added a journal that keeps clues for the player.",
+      "facts": ["Run time", "Lines changed vs Repaired"],
       "versions": ["vA", "vB", "vC"]
     }
   ],
@@ -36,7 +40,7 @@
       "status": "ready",
       "summary": "Written on repl.it in 2022. Runs here byte-for-byte unchanged; the only differences are in the web terminal around it.",
       "download": "downloads/the-forgotten-island-original.py",
-      "labor": null,
+      "labor": {"Written": "2022, on repl.it", "Size": "1,818 lines in one file", "Changes": "none"},
       "prompt": null,
       "changes": []
     },
@@ -46,7 +50,7 @@
       "folder": "bugfix-version",
       "entry": "main.py",
       "status": "ready",
-      "summary": "[Placeholder, D46] Bug fixes only: Claude Code walked through the game in an isolated folder and drafted fix tickets; I approved each one. Final wording comes later.",
+      "summary": "The 2022 game with 15 bug fixes, each drafted by Claude Code and approved by the author. All of them are listed below; nothing else in the code was changed.",
       "download": null,
       "labor": {"Fix tickets approved": "15 of 15", "Lines changed vs original": "+42 / −13"},
       "prompt": null,
@@ -76,7 +80,7 @@
       "status": "ready",
       "summary": "A split-screen remake of the original: mouse menus, scene art, animated combat and hunting, plus a live clock, hunger, sanity and smarter enemies.",
       "download": null,
-      "labor": {"Time": "about 8 hours (owner's estimate)", "My messages (claude.ai chat)": "42", "Proposals accepted / rejected / modified / deferred": "110 / 7 / 7 / 2", "Lines changed vs baseline (game code)": "+8,994 / −1,810"},
+      "labor": {"Time": "about 8 hours (owner's estimate)", "Author's messages (claude.ai chat)": "42", "Proposals accepted / rejected / modified / deferred": "110 / 7 / 7 / 2", "Lines changed vs Repaired (game code)": "+8,994 / −1,810"},
       "prompt": null,
       "changes": [
         "Split screen: story on the left; scene art, menus and fights on the right; minimum window 120×34",
@@ -107,9 +111,9 @@
       "folder": "claude-version/vA",
       "entry": "main.py",
       "status": "ready",
-      "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
+      "summary": "One of three versions Claude Code made alone from the message below. In this one, each fight opens by showing the enemy's stats, and each kind of enemy has its own attack descriptions.",
       "download": null,
-      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,496 / −1,187"},
+      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs Repaired": "+1,496 / −1,187"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     },
@@ -119,9 +123,9 @@
       "folder": "claude-version/vB",
       "entry": "main.py",
       "status": "ready",
-      "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
+      "summary": "One of three versions Claude Code made alone from the message below. In this one, wild animals beaten in a fight can be eaten, and pressing Enter skips ahead while the story text plays by itself.",
       "download": null,
-      "labor": {"Run time": "45 min (18:54–19:39)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,281 / −1,161"},
+      "labor": {"Run time": "45 min (18:54–19:39)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs Repaired": "+1,281 / −1,161"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     },
@@ -131,9 +135,9 @@
       "folder": "claude-version/vC",
       "entry": "main.py",
       "status": "ready",
-      "summary": "[Placeholder, D46] Claude Code working alone from the one prompt below, in its own folder, with no other messages from me except a fixed reply if it stopped. Final wording comes later.",
+      "summary": "One of three versions Claude Code made alone from the message below. In this one, each kind of enemy is introduced with its own description, and typing \"mode\" at any prompt switches the story text between three settings.",
       "download": null,
-      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs baseline": "+1,370 / −1,237"},
+      "labor": {"Run time": "48 min (18:54–19:42)", "Ended by": "finished on its own, after the 45-minute floor", "Interventions": "0", "Lines changed vs Repaired": "+1,370 / −1,237"},
       "prompt": "This folder contains main.py, a terminal text adventure I wrote. Improve the game; what that means is entirely your call.\n\n- Take your time. Work in iterations: decide what to do, do it, verify that it actually works, then look at the result with fresh eyes and decide what's next. Keep going until you're genuinely satisfied, not just finished.\n- Make every decision yourself. Don't ask me anything; I won't be answering. When something is unclear, choose what you judge best and carry on.\n- Run `date` now to note your start time, and again whenever you consider stopping. Work for at least 45 minutes; time spent paused or waiting on me doesn't count. If you think you're done before then, re-examine the game and your work from scratch and continue. Spend the time working, not waiting.\n- I may stop the session without warning at any point after 45 minutes, so keep the game working between steps. You have my permission to commit to this repo whenever you reach a point worth keeping; don't ask first.\n\nIt will be played in a browser-based terminal (a real terminal, Python 3.12, standard library only); there, the game's folder is read-only.\n",
       "changes": []
     }

@@ -1,12 +1,15 @@
 // Start screen for The Forgotten Island.
-// Reads versions.json, draws the modes along a spectrum, and loads the
+// Reads versions.json, draws the selector and each mode's info, and loads the
 // chosen version into an <iframe> that points at the terminal server.
 // Adding a version later only means editing versions.json.
 
 const els = {
   left: document.getElementById("spectrum-left"),
   right: document.getElementById("spectrum-right"),
-  modes: document.getElementById("modes"),
+  choices: document.getElementById("choices"),
+  pickerBox: document.getElementById("picker-box"),
+  glass: document.getElementById("glass"),
+  info: document.getElementById("info"),
   loadError: document.getElementById("load-error"),
   chooser: document.getElementById("chooser"),
   player: document.getElementById("player"),
@@ -69,20 +72,41 @@ applyTheme(currentTheme());
 
 // Intro. Plays once per page load, when versions.json is in (or has failed). Any click, tap or
 // key jumps to the end. The finished page is the normal CSS, so ending it is removing a class.
-const INTRO_MS = 1600;
+// The last part ends at 3.7 s. The rest is slack for a late first frame; nothing changes on screen.
+const INTRO_MS = 4500;
 
 function startIntro() {
   if (!root.classList.contains("intro-wait")) return; // reduced motion, or the 2 s fallback ran
   root.classList.replace("intro-wait", "intro-run");
-  const end = () => {
+  const end = (event) => {
     root.classList.remove("intro-run");
     clearTimeout(timer);
     document.removeEventListener("pointerdown", end, true);
     document.removeEventListener("keydown", end, true);
+    if (event && event.type === "pointerdown") ignoreClickElsewhere(event.target);
   };
   const timer = setTimeout(end, INTRO_MS);
   document.addEventListener("pointerdown", end, true);
   document.addEventListener("keydown", end, true);
+}
+
+// The press that skips the intro makes everything appear at once, and on a touch screen its
+// click can land on a button that wasn't there yet. Let that click through only if it's on the
+// same control as the press. The next press or key ends the watch.
+function ignoreClickElsewhere(target) {
+  const control = (node) => node.closest("button, label, .glass");
+  const pressed = control(target);
+  const watch = new AbortController();
+  const listen = { capture: true, signal: watch.signal };
+  document.addEventListener("click", (event) => {
+    watch.abort();
+    if (control(event.target) === pressed) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, listen);
+  for (const name of ["pointerdown", "keydown"]) {
+    document.addEventListener(name, () => watch.abort(), listen);
+  }
 }
 
 let data = null;
@@ -99,31 +123,143 @@ function versionById(id) {
   return data.versions.find((v) => v.id === id);
 }
 
+// The rows of a version's "labor" named in keys, as a <dl>, or null if there are none.
+function factList(v, keys) {
+  const labor = v.labor || {};
+  const rows = keys.filter((key) => labor[key] !== undefined && labor[key] !== null && labor[key] !== "");
+  if (rows.length === 0) return null;
+  const dl = el("dl", null, "facts");
+  for (const key of rows) dl.append(el("dt", key), el("dd", String(labor[key])));
+  return dl;
+}
+
+function playButton(v, label) {
+  const ready = v.status === "ready";
+  const button = el("button", ready ? label : `${label} (not made yet)`, "play");
+  button.type = "button";
+  button.disabled = !ready;
+  button.addEventListener("click", () => play(v.id));
+  return button;
+}
+
+// One mode's name, description, facts and Play button; several versions get a card each.
+function infoPanel(mode) {
+  const panel = el("article", null, "info-panel");
+  panel.append(el("h2", mode.label), el("p", mode.description));
+  const versions = mode.versions.map(versionById).filter(Boolean);
+  if (versions.length > 1) {
+    const runs = el("div", null, "runs");
+    for (const v of versions) {
+      const run = el("section", null, "run");
+      const facts = factList(v, mode.facts);
+      run.append(el("h3", v.label), ...(facts ? [facts] : []), playButton(v, `Play ${v.label}`));
+      runs.append(run);
+    }
+    panel.append(runs);
+  } else {
+    for (const v of versions) {
+      const facts = factList(v, mode.facts);
+      panel.append(...(facts ? [facts] : []), playButton(v, "Play"));
+    }
+  }
+  return panel;
+}
+
+// The selector. The radio buttons are the real control; the green glass on top shows which one
+// is checked and can be dragged. select() is the one way to change the selection.
+const START_MODE = "directed";
+const SLIDE_MS = 250; // the glass's slide, as in style.css
+const DRAG_SLOP = 5; // less movement than this is a click
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const options = []; // { input, panel } for each mode, in the order of versions.json
+let landing = 0; // timer: the info changes when the glass lands
+let drag = null;
+
 function renderModes() {
   document.title = data.title;
   els.left.textContent = data.spectrum.left;
   els.right.textContent = data.spectrum.right;
-  els.modes.replaceChildren();
 
-  for (const mode of data.modes) {
-    const card = el("article", null, "mode");
-    card.append(el("h2", mode.label), el("p", mode.blurb, "blurb"));
+  data.modes.forEach((mode, index) => {
+    const input = el("input", null, "sr-only");
+    input.type = "radio";
+    input.name = "mode";
+    input.value = mode.id;
+    input.addEventListener("change", () => select(index));
+    const option = el("label", null, "option");
+    option.style.setProperty("--i", index); // its turn in the intro
+    option.append(input, el("span", mode.label));
+    els.glass.before(option);
 
-    const buttons = el("div", null, "mode-buttons");
-    for (const id of mode.versions) {
-      const v = versionById(id);
-      if (!v) continue;
-      const ready = v.status === "ready";
-      const label = mode.versions.length > 1 ? v.label : "Play";
-      const button = el("button", ready ? label : `${label} (not made yet)`);
-      button.type = "button";
-      button.disabled = !ready;
-      button.addEventListener("click", () => play(id));
-      buttons.append(button);
-    }
-    card.append(buttons);
-    els.modes.append(card);
-  }
+    const panel = infoPanel(mode);
+    els.info.append(panel);
+    options.push({ input, panel });
+  });
+
+  els.pickerBox.style.setProperty("--count", options.length);
+  const start = Math.max(0, data.modes.findIndex((mode) => mode.id === START_MODE));
+  options[start].input.checked = true;
+  moveGlass(start);
+  showInfo(start);
+  els.choices.hidden = false;
+}
+
+function moveGlass(position) {
+  els.pickerBox.style.setProperty("--pos", position);
+}
+
+function showInfo(index) {
+  options.forEach(({ panel }, i) => panel.classList.toggle("is-current", i === index));
+}
+
+function select(index) {
+  clearTimeout(landing); // an earlier selection may still be on its way
+  options[index].input.checked = true;
+  moveGlass(index);
+  if (reducedMotion.matches) showInfo(index);
+  else landing = setTimeout(showInfo, SLIDE_MS, index);
+}
+
+// Where the glass is on screen right now, in sections from the left; a fraction mid-slide.
+function glassPosition() {
+  const box = els.pickerBox.getBoundingClientRect();
+  const glass = els.glass.getBoundingClientRect();
+  const center = glass.left + glass.width / 2 - box.left - els.pickerBox.clientLeft;
+  return (center / els.pickerBox.clientWidth) * options.length - 0.5;
+}
+
+els.glass.addEventListener("pointerdown", (event) => {
+  if (drag || event.button !== 0) return;
+  clearTimeout(landing);
+  const from = glassPosition();
+  drag = { pointer: event.pointerId, x: event.clientX, from, to: from, moved: false };
+  els.glass.setPointerCapture(event.pointerId);
+  moveGlass(from); // if it was caught mid-slide, it stops here
+  els.glass.classList.add("is-held");
+});
+
+els.glass.addEventListener("pointermove", (event) => {
+  if (!drag || event.pointerId !== drag.pointer) return;
+  const dx = event.clientX - drag.x;
+  if (!drag.moved && Math.abs(dx) < DRAG_SLOP) return;
+  drag.moved = true;
+  const to = drag.from + (dx / els.pickerBox.clientWidth) * options.length;
+  drag.to = Math.min(Math.max(to, 0), options.length - 1);
+  moveGlass(drag.to);
+});
+
+// Lands on the section whose center is nearest. Every release also ends in lostpointercapture,
+// so the first event to arrive clears drag and the rest do nothing.
+function drop(event) {
+  if (!drag || event.pointerId !== drag.pointer) return;
+  const index = Math.min(Math.max(Math.round(drag.to), 0), options.length - 1);
+  drag = null;
+  els.glass.classList.remove("is-held");
+  select(index);
+  options[index].input.focus({ preventScroll: true }); // so the arrow keys carry on from here
+}
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  els.glass.addEventListener(name, drop);
 }
 
 // A brand-new iframe each time means a brand-new connection, so the server
@@ -144,16 +280,7 @@ function renderAbout(v) {
   }
 
   parts.push(el("h4", "Work behind it"));
-  const rows = v.labor
-    ? Object.entries(v.labor).filter(([, value]) => value !== null && value !== "")
-    : [];
-  if (rows.length === 0) {
-    parts.push(el("p", "Not recorded yet.", "muted"));
-  } else {
-    const dl = el("dl");
-    for (const [key, value] of rows) dl.append(el("dt", key), el("dd", String(value)));
-    parts.push(dl);
-  }
+  parts.push(factList(v, Object.keys(v.labor || {})) || el("p", "Not recorded yet.", "muted"));
 
   parts.push(el("h4", "What changed and why"));
   if (!v.changes || v.changes.length === 0) {
@@ -270,6 +397,10 @@ for (const name of ["fullscreenchange", "webkitfullscreenchange"]) {
 
 els.restart.addEventListener("click", () => currentId && loadTerminal(currentId));
 els.back.addEventListener("click", backToChooser);
+
+// The terminal server sleeps when idle. Wake it now, so the first Play doesn't wait for it.
+// Nothing reads the answer; if it fails, Play still starts the server itself.
+fetch(`${window.TERMINAL_URL}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {});
 
 fetch("versions.json", { cache: "no-store" })
   .then((res) => {

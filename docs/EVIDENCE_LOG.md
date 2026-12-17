@@ -853,3 +853,33 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Claude Code (ticket B4-CC-A); design and choices by Owner; title drawing and code in the ticket by Claude (chat).
 - **Evidence:** `site/index.html`, `site/style.css`, `site/app.js`, `site/versions.json`, `docs/tickets/B4-CC-A-themes-and-title.md`.
 - **Why it matters:** The site's title now comes from the art in one of the versions it presents. Logging the change as post-submission keeps the graded version and the later edits apart.
+
+### 2026-12-16 — Site: selector box, spectrum line and info panel (Stage 10b and 10c, post-submission)
+- **What:** The second of the three landing-page tickets. It came after the project was submitted and graded, so it isn't part of the graded version. No version's code changed.
+  - **Selector.** The four version cards are gone. In their place is one rounded box with four options in the same order as before (Original, Repaired, Directed, Autonomous) and a see-through green selector on top. It can be dragged, clicked or moved with the arrow keys, and a drag lands on the nearest option. Underneath are real radio buttons. The intro line "Every version below starts from the same beach…" was removed.
+  - **Spectrum line.** "More human control → More AI control" now sits under the box. The line and the order of the versions were kept by the owner's decision.
+  - **Info panel.** The selected version's description, facts and Play button; Autonomous has one card and one Play button per run. The page opens on Directed, the owner's own version, by the owner's choice.
+  - **Intro.** The rest of the page now appears in the owner's five steps, then the selector and the info. It takes 3.7 s; the timer runs to 4.5 s so that a late first frame can't cut it short. The click or key that skips it can't press a button that wasn't showing yet. With reduced motion there is no intro and the selector jumps.
+  - **Wake-up request.** Each page load sends one request to the terminal server so it's awake by the first Play. Every visit now starts the Fly machine, a cost the owner accepted.
+- **Who wrote the words:** the four descriptions and four summaries (Repaired, Runs A, B and C) were written by Claude Code at the owner's request, from the repo's files, with a source for each fact in the plan. The plan was reviewed in a claude.ai chat. Four revisions to the wording were written by Claude (chat) and approved by the owner: the Autonomous description, the second sentence of Run A's summary, the end of Repaired's summary, and renaming "Lines changed vs baseline" to "Lines changed vs Repaired" (Runs A–C, and Directed's "(game code)" row).
+  - They replace four one-sentence blurbs, which were Claude's placeholder wording from Dec 6 and never the owner's: "The game as I wrote it in 2022, unchanged." / "Bug fixes only. Claude Code drafted each fix and I approved it." / "Remade with Claude Code, with me making the decisions." / "Claude Code working alone from one message, run three times." The new text says "the author" instead of "I".
+  - The "[Placeholder, D46]" summaries are gone. The Original's and Directed's summaries are unchanged.
+  - Directed's "My messages (claude.ai chat)" is now "Author's messages (claude.ai chat)". The Original now has three facts (written, size, changes). No existing number changed.
+- **Checks:**
+  - `node --check site/app.js` and `python3 -m json.tool site/versions.json` pass. Every version's `id`, `folder`, `entry`, `status`, `prompt` and `changes` match `HEAD`. No "Placeholder" or "blurb" is left in `site/`. The eight new texts contain no "I", "me" or "my" and none of the ticket's ranking words.
+  - In headless Chrome with real mouse, touch and key input, in both themes at 1280px and 360px wide:
+    - clicking each option; dragging to each, between two, and past both ends; catching the selector mid-slide; no text selected;
+    - arrow keys, including quick presses across all four options, always ending on the right panel;
+    - the selector staying lined up while the window is resized on Autonomous; no sideways scrolling; every label fits.
+  - Also in headless Chrome, not repeated in every theme and size:
+    - the intro's order, stepped to exact times, and its length; skipping it by mouse, touch and key;
+    - Play then Back from each of the four options (all six versions), keeping the selection and not replaying the intro;
+    - touch dragging, and an up-and-down swipe on the selector scrolling the page;
+    - reduced motion; and `versions.json` failing to load, which shows the message and no empty box.
+  - In Claude Code's built-in browser: the dark page at 1280px, one drag and one click. No console errors in either browser, apart from the known `favicon.ico` 404.
+  - The terminal server ran from a temp copy of the repo with `python3.12`, so no game ran inside `original-version/`.
+  - **Not checked:** Safari, a real phone, the live site's "Powered by Netlify" badge (96px of space is left for it), and how smooth the intro looks to a person. The owner checks these.
+- Live after the next Netlify drop.
+- **Who did the work:** Claude Code (ticket B4-CC-B); design by Owner; details and ticket by Claude (chat).
+- **Evidence:** `site/index.html`, `site/style.css`, `site/app.js`, `site/versions.json`, `docs/tickets/B4-CC-B-selector-and-info.md`.
+- **Why it matters:** The page's descriptions of the versions are no longer placeholders. They were written by the AI whose work they partly describe, so the log records who wrote them, what they were based on and who approved them.
