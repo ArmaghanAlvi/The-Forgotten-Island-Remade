@@ -883,3 +883,28 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Claude Code (ticket B4-CC-B); design by Owner; details and ticket by Claude (chat).
 - **Evidence:** `site/index.html`, `site/style.css`, `site/app.js`, `site/versions.json`, `docs/tickets/B4-CC-B-selector-and-info.md`.
 - **Why it matters:** The page's descriptions of the versions are no longer placeholders. They were written by the AI whose work they partly describe, so the log records who wrote them, what they were based on and who approved them.
+
+### 2026-12-16 — The terminal follows the page's theme; Directed has a light mode (post-submission)
+- **What:** The last of the three landing-page tickets. In light mode the game terminal is now cream with dark text. It came after the project was submitted and graded, so it isn't part of the graded version.
+  - **Original, Repaired and Runs A–C: no version's code changed.** The page sends the terminal's colors in the terminal's address, and ttyd applies them.
+  - **Directed: a code change.** Its split screen paints every cell itself, so the terminal's colors can't reach it. The page also sends the theme's name, the launcher accepts only the exact words `light` and `dark` and sets `FI_THEME`, and Directed reads that. In light mode each color is swapped as it is written out (`_sgr` in `collab-version/ui/term.py`) for the same hue that stands out about as much on cream as the original does on black. Scenes, fades and effects weren't changed.
+  - **The Original on cream.** Its files are still byte-identical to the frozen version, but it can now be shown dark-on-cream, which its 2022 terminal never did. That's another change made by the frame around it, not by the game.
+  - **Dark mode.** What Directed sends is unchanged. The terminal's own background went from ttyd's gray to the page's near-black (pure black for Directed), and its default text is slightly brighter.
+  - **Mid-game limit.** The theme is fixed when a game starts. Flipping the switch mid-game changes the page at once, and a note says the terminal changes on restart. Reloading it sooner would end the game.
+  - **Midnight reset.** In light mode it ends on blank cream instead of black, because every color is swapped the same way. The owner was told about this and kept it.
+  - **White flash fixed.** In dark mode the terminal's frame turned white while it loaded. That came from ticket A, which gave the page a dark color scheme that ttyd's page doesn't declare. One line in `site/style.css` fixes it.
+  - The plan was reviewed in a claude.ai chat before any file was changed. The review added the white-flash fix and the light-mode fight check.
+- **Checks:**
+  - **Tests:** 7 new tests in `collab-version/tests/test_light_theme.py`. Full Directed suite with `python3.12`: 603 run, 603 passed (596 before). `node --check site/app.js` passes. `make check-original` → `OK`.
+  - **Dark is unchanged:** 35,390 frames recorded from the demo tools (fights, menus, hunt, panes, midnight reset, sanity blotches) were drawn with the old and new `term.py`. The bytes were identical with `FI_THEME` unset, `dark` and `nonsense`.
+  - **Launcher, in a pty:** `collab light` starts light. `collab dark`, `collab`, `collab nonsense` and `collab LIGHT` start dark. `original light` starts as before.
+  - **In Claude Code's built-in browser:** all six versions start in light colors. Flipping the switch during a Directed game kept the same game running and showed the note; Restart gave a dark game and hid it. No seam was seen around Directed's split screen in either theme.
+  - **Directed in light mode:** looked at the beach and inventory in the browser. Frames recorded from the demo tools and the endings' own code were looked at as images: a zombie fight and the Guardian Beast fight (hovered and pressed buttons, focus and block colors, both HP bars), the action menu and all three endings. Nothing was hard to read.
+  - **Text colors in Runs A–C:** every style those runs use was looked at in a light terminal through a test page, not by playing to each one. The colors are between 5.5:1 and 6.6:1 on cream. Dim text is the weakest, at about 3.3:1 (about 4.4:1 in dark), because the terminal draws it at half strength. Runs A and C use it for hints and some narration.
+  - **White flash:** in headless Chrome in dark mode, with a blank page in the frame, it was rgb(255,255,255) before the fix and rgb(0,0,0) after. In light mode it is cream. With the page held back it was never white.
+  - The servers ran from a temp copy of the repo with `python3.12`, so no game ran inside `original-version/`.
+  - **Not checked:** full playthroughs; the real hunt over its own scene in light mode; Safari; a phone; native full screen in light mode; the deployed site. The sanity blotches and the midnight crack were looked at in light mode by Claude (chat), not here.
+- Live after `make deploy-terminal` and the next Netlify drop.
+- **Who did the work:** Claude Code (ticket B4-CC-C); request by Owner; method and color code by Claude (chat).
+- **Evidence:** `site/app.js`, `site/index.html`, `site/style.css`, `server/launch.py`, `collab-version/ui/term.py`, `collab-version/tests/test_light_theme.py`, `docs/RUNTIME_CONSTRAINTS.md`, `docs/collab/COLLAB_LOG.md` (Changes after wrap-up), `docs/COMPARISON.md`, `docs/tickets/B4-CC-C-terminal-themes.md`.
+- **Why it matters:** The same request needed no game change for five versions and a code change for Directed, because Directed is the only one that draws its own screen. The frame now also changes how the Original looks, so the log says what is the game and what is the frame.

@@ -30,6 +30,9 @@ from __future__ import annotations
 
 import atexit
 import codecs
+import colorsys
+import functools
+import math
 import os
 import re
 import select
@@ -49,6 +52,48 @@ BLOCK: RGB = (80, 150, 255)
 FOCUS: RGB = (255, 160, 40)
 HOVER_BG: RGB = (50, 55, 80)
 BOX_BORDER: RGB = (170, 170, 170)
+
+# Light theme (FI_THEME=light, set by server/launch.py). Every color in the game was picked
+# for a black screen. In the light theme each one is swapped at the last step, when it is
+# written out, for the same hue that stands out about as much on PAPER as the original does
+# on black. Drawing code, fades and effects don't change. Any other value changes nothing.
+LIGHT_THEME = os.environ.get("FI_THEME") == "light"
+PAPER: RGB = (246, 240, 228)    # what BLACK becomes; must equal the light background in
+                                # TERMINAL_THEMES (site/app.js), or a seam shows
+INK: RGB = (29, 25, 23)         # what white becomes
+
+
+def _luminance(color: RGB) -> float:
+    parts = [v / 255 for v in color]
+    r, g, b = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: RGB, b: RGB) -> float:
+    """WCAG contrast ratio, 1 (the same) to 21 (black on white)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@functools.lru_cache(maxsize=4096)
+def light_color(color: RGB, background: bool = False) -> RGB:
+    """The light theme's version of `color`. Backgrounds come out paler, so text on them reads."""
+    strength = math.log(_contrast(color, BLACK)) / math.log(21)         # 0 for black, 1 for white
+    target = _contrast(INK, PAPER) ** (strength ** (1.2 if background else 0.85))
+    if target > 5:                                                      # 5:1 reads well; going darker
+        vivid = (max(color) - min(color)) / 255                         # turns bright colors to black
+        target = 5 + (target - 5) * (1 - vivid) ** 2
+    hue, _, sat = colorsys.rgb_to_hls(*(v / 255 for v in color))
+    lo, hi, best = 0.0, 1.0, PAPER
+    for _ in range(12):                                                 # 12 halvings: finer than 1/255
+        mid = (lo + hi) / 2
+        rgb = colorsys.hls_to_rgb(hue, mid, sat)
+        best = tuple(round(i + (p - i) * v) for i, p, v in zip(INK, PAPER, rgb))
+        if _contrast(best, PAPER) > target:
+            lo = mid
+        else:
+            hi = mid
+    return best
 
 ATTR_BOLD = 1
 ATTR_ITALIC = 2
@@ -453,9 +498,9 @@ class Terminal:
         if (attrs ^ pattrs) & ATTR_ITALIC:
             codes.append("3" if attrs & ATTR_ITALIC else "23")
         if fg != pfg:
-            codes.append("38;2;%d;%d;%d" % fg)
+            codes.append("38;2;%d;%d;%d" % (light_color(fg) if LIGHT_THEME else fg))
         if bg != pbg:
-            codes.append("48;2;%d;%d;%d" % bg)
+            codes.append("48;2;%d;%d;%d" % (light_color(bg, background=True) if LIGHT_THEME else bg))
         self._pen = (fg, bg, attrs)
         return "\x1b[" + ";".join(codes) + "m" if codes else ""
 

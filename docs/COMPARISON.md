@@ -44,3 +44,4 @@ Method: automated checks, diffs, session logs and code reading by Claude Code (t
 
 Note (Dec 10, after this table was written): Directed's combat box layout changed (ticket B3-CC-F). Directed's line and test counts above are from before that change.
 Note (Dec 10, after this table was written): Directed's title screen now redraws on resize (ticket B3-CC-H).
+Note (Dec 16, after this table was written): Directed now also reads `FI_THEME`, the page's theme, and has a light mode (ticket B4-CC-C). Directed's line and test counts above are from before this change.

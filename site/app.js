@@ -21,6 +21,7 @@ const els = {
   back: document.getElementById("back"),
   fullscreen: document.getElementById("fullscreen"),
   themeToggle: document.getElementById("theme-toggle"),
+  themeNote: document.getElementById("theme-note"),
 };
 
 // Theme. The script in index.html already set data-theme before the first paint. The page
@@ -46,11 +47,18 @@ function savedTheme() {
   }
 }
 
+let terminalTheme = null; // the theme the running game was started with; null when none is open
+
+function updateThemeNote() {
+  els.themeNote.hidden = terminalTheme === null || terminalTheme === currentTheme();
+}
+
 function applyTheme(theme) {
   root.dataset.theme = theme;
   const label = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   els.themeToggle.setAttribute("aria-label", label);
   els.themeToggle.title = label;
+  updateThemeNote();
 }
 
 els.themeToggle.addEventListener("click", () => {
@@ -262,13 +270,53 @@ for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
   els.glass.addEventListener(name, drop);
 }
 
+// Colors for the terminal itself. ttyd reads them from its address ("theme"). The games set
+// few colors of their own, so this covers everything except Directed's split screen, which
+// gets the theme's name through the launcher instead (server/launch.py).
+const TERMINAL_THEMES = {
+  dark: { background: "#090b0f", foreground: "#e1e6ec", cursor: "#8cc0ee" },
+  light: {
+    background: "#f6f0e4", // must equal PAPER in collab-version/ui/term.py, or a seam shows
+    foreground: "#1d1917",
+    cursor: "#8f2a28",
+    cursorAccent: "#f6f0e4",
+    selectionBackground: "#e3c9bd",
+    black: "#1d1917",
+    red: "#a3231f",
+    green: "#3d6b1f",
+    yellow: "#7d5a00",
+    blue: "#2a5a94",
+    magenta: "#7a3f78",
+    cyan: "#0f6a6e",
+    white: "#5f5750",
+    brightBlack: "#6f665e",
+    brightRed: "#b52a24",
+    brightGreen: "#386a18",
+    brightYellow: "#7a5600",
+    brightBlue: "#24588f",
+    brightMagenta: "#823f80",
+    brightCyan: "#0b666a",
+    brightWhite: "#1d1917",
+  },
+};
+
+function terminalUrl(id, theme) {
+  const colors = { ...TERMINAL_THEMES[theme] };
+  // Directed paints its own pure black, so match it or its edges show.
+  if (id === "collab" && theme === "dark") colors.background = "#000000";
+  const query = new URLSearchParams([["arg", id], ["arg", theme], ["theme", JSON.stringify(colors)]]);
+  return `${window.TERMINAL_URL}/?${query}`;
+}
+
 // A brand-new iframe each time means a brand-new connection, so the server
 // starts a fresh game process and every version opens on the same scene.
 function loadTerminal(id) {
   const frame = document.createElement("iframe");
   frame.title = "Game terminal";
-  frame.src = `${window.TERMINAL_URL}/?arg=${encodeURIComponent(id)}`;
+  terminalTheme = currentTheme();
+  frame.src = terminalUrl(id, terminalTheme);
   els.slot.replaceChildren(frame);
+  updateThemeNote();
 }
 
 function renderAbout(v) {
@@ -320,6 +368,8 @@ function backToChooser() {
   els.chooser.hidden = false;
   document.body.classList.remove("playing");
   currentId = null;
+  terminalTheme = null;
+  updateThemeNote();
 }
 
 // Full screen. The element that goes full screen is #terminal-wrap (the

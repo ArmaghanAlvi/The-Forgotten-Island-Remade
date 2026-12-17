@@ -12,6 +12,7 @@
   --error: #f3978c;
   --select: rgba(72, 190, 122, 0.24);
   --select-edge: #5fd08f;
+  --terminal-bg: #000000; /* behind the terminal, until it loads */
   --title-edge: #34383e;
   --sign-tube: #d6edff;
   --sign-near: #4aa8ff;
@@ -33,6 +34,7 @@
   --error: #a3231f;
   --select: rgba(46, 125, 78, 0.2);
   --select-edge: #2e7d4e;
+  --terminal-bg: #f6f0e4;
   --title-edge: #c9b8a8;
   --sign-tube: #c41d1d;
   --sign-near: #e5322b;
@@ -212,7 +214,10 @@ button:disabled { color: var(--muted); border-color: var(--line); cursor: not-al
   height: 75vh;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #000;
+  background: var(--terminal-bg);
+  /* In both themes. ttyd's page declares no color scheme, which counts as light. If the frame's
+     differs, the browser paints it opaque white until the game loads, hiding the color above. */
+  color-scheme: light;
 }
 
 /* Full-screen button: sits in the terminal frame's bottom-right corner.
@@ -253,7 +258,7 @@ button.fullscreen-toggle:focus-visible {
 .terminal-wrap:fullscreen {
   width: 100%;
   height: 100%;
-  background: #000;
+  background: var(--terminal-bg);
 }
 .terminal-wrap:fullscreen .terminal-slot,
 .terminal-wrap:fullscreen iframe {
@@ -266,7 +271,7 @@ button.fullscreen-toggle:focus-visible {
 .terminal-wrap:-webkit-full-screen {
   width: 100%;
   height: 100%;
-  background: #000;
+  background: var(--terminal-bg);
 }
 .terminal-wrap:-webkit-full-screen .terminal-slot,
 .terminal-wrap:-webkit-full-screen iframe {
@@ -282,7 +287,7 @@ button.fullscreen-toggle:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: #000;
+  background: var(--terminal-bg);
 }
 .terminal-wrap.is-expanded .terminal-slot,
 .terminal-wrap.is-expanded iframe {
