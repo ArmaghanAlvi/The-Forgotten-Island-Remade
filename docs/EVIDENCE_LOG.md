@@ -828,3 +828,28 @@ Entry format: date, title, What / Who did the work / Evidence / Why it matters.
 - **Who did the work:** Claude Code (ticket B3-CC-L); decision by Owner.
 - **Evidence:** `docs/tickets/B3-CC-L-remove-demo.md`, `docs/tickets/B3-CC-I-demo-recordings.md`, `docs/tickets/B3-CC-J-directed-showcase.md`, `docs/tickets/B3-CC-K-demo-page.md`.
 - **Why it matters:** The demo was planned and partly built, then dropped. Keeping its tickets and this entry shows the change of plan instead of erasing it.
+
+### 2026-12-16 — Site: light and dark themes and a redrawn title (Stage 10b, post-submission)
+- **What:** The owner asked for a new look for the landing page. This is the first of three tickets (A: themes, title and the intro's first half; B: selector box and info panel; C: terminal themes). The project had already been submitted and graded, so this isn't part of the graded version.
+  - **Two themes.** Dark is near-black with subtle blues; light is cream with subtle reds. The page follows the system's setting, and a round switch in the top-right corner overrides it. A choice that differs from the system's is remembered in the browser (`localStorage`, `fi-theme`); switching back to the system's theme removes it.
+  - **Title.** The text heading is now drawn shapes with a stone finish: white with a gray edge in dark, black with a tan edge in light. "REMADE" is a thin neon tube beside "ISLAND", blue in dark and red in light. On phones the title stacks onto separate lines. On the game page it shrinks to a small logo. The page title is now "The Forgotten Island, Remade" (`site/index.html` and the top-level `"title"` in `site/versions.json`).
+  - **Where the letters come from.** The title's letters were traced from Directed's ASCII art (`TITLE_ART` in `collab-version/main.py`) by Claude (chat). REMADE is set in Quicksand (SIL Open Font License) and converted to outlines, so the page loads no web font.
+  - **Owner's choices.** The owner chose the finish and the sign from mocks, after rejecting the first dark version for weak contrast.
+  - **Intro, first half.** The title fades in from above, then the sign flickers on (two dips). Any click, tap or key skips it. It plays once per page load, and not at all with reduced motion.
+  - **No version's code changed.** Only `site/index.html`, `site/style.css`, `site/app.js` and one line of `site/versions.json` did. The four version cards stay for now, in the new colors. The terminal keeps its own colors until ticket C.
+  - **How it was put in place.** The ticket's code blocks were copied out of the ticket file by a throwaway script, not retyped, so the path data is exactly as drawn.
+  - **Checks.**
+    - `node --check site/app.js` and `python3 -m json.tool site/versions.json` pass. None of the old colors is left in `site/style.css`.
+    - In Claude Code's built-in browser, with `site/` served locally, these worked:
+      - both themes at 1280px and 375px wide: the whole title shows, REMADE ends slightly inside FORGOTTEN (by about 38px at 1280 and 36px at 375), and there is no sideways scrolling;
+      - the switch, the choice surviving a reload, `fi-theme` being removed on switching back, and the page following a system change when nothing is saved;
+      - the intro on load, a key press (sent by script) ending it at once, and no replay after Play → Back;
+      - the small logo on the game page;
+      - no console messages.
+    - Reduced motion: checked in headless Chrome with reduced motion forced. The finished page shows straight away and the intro never starts.
+    - `make check-original` → `OK`.
+  - **Not checked:** Safari, including whether the stone texture renders there; how smooth the intro looks, because the built-in browser's pane was not on screen and its timing isn't reliable; a real phone; and the game page with a terminal server running. The owner checks Chrome and Safari. In one measurement the first frame came about 0.7 s late. The intro ends on a fixed 1.6 s timer, so a first frame that late would cut the sign's flicker short.
+  - Live after the next Netlify drop.
+- **Who did the work:** Claude Code (ticket B4-CC-A); design and choices by Owner; title drawing and code in the ticket by Claude (chat).
+- **Evidence:** `site/index.html`, `site/style.css`, `site/app.js`, `site/versions.json`, `docs/tickets/B4-CC-A-themes-and-title.md`.
+- **Why it matters:** The site's title now comes from the art in one of the versions it presents. Logging the change as post-submission keeps the graded version and the later edits apart.

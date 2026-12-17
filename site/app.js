@@ -4,7 +4,6 @@
 // Adding a version later only means editing versions.json.
 
 const els = {
-  title: document.getElementById("title"),
   left: document.getElementById("spectrum-left"),
   right: document.getElementById("spectrum-right"),
   modes: document.getElementById("modes"),
@@ -18,7 +17,73 @@ const els = {
   restart: document.getElementById("restart"),
   back: document.getElementById("back"),
   fullscreen: document.getElementById("fullscreen"),
+  themeToggle: document.getElementById("theme-toggle"),
 };
+
+// Theme. The script in index.html already set data-theme before the first paint. The page
+// follows the system until the switch is used; a choice that differs from the system's is
+// remembered, and switching back to the system's theme follows the system again.
+const root = document.documentElement;
+const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+
+function systemTheme() {
+  return systemLight.matches ? "light" : "dark"; // browsers report nothing finer than this
+}
+
+function currentTheme() {
+  return root.dataset.theme === "light" ? "light" : "dark";
+}
+
+function savedTheme() {
+  try {
+    const theme = localStorage.getItem("fi-theme");
+    return theme === "light" || theme === "dark" ? theme : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function applyTheme(theme) {
+  root.dataset.theme = theme;
+  const label = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  els.themeToggle.setAttribute("aria-label", label);
+  els.themeToggle.title = label;
+}
+
+els.themeToggle.addEventListener("click", () => {
+  const next = currentTheme() === "light" ? "dark" : "light";
+  try {
+    if (next === systemTheme()) localStorage.removeItem("fi-theme");
+    else localStorage.setItem("fi-theme", next);
+  } catch (err) {
+    // storage blocked: the choice lasts until the page is reloaded
+  }
+  applyTheme(next);
+});
+
+systemLight.addEventListener("change", () => {
+  if (!savedTheme()) applyTheme(systemTheme());
+});
+
+applyTheme(currentTheme());
+
+// Intro. Plays once per page load, when versions.json is in (or has failed). Any click, tap or
+// key jumps to the end. The finished page is the normal CSS, so ending it is removing a class.
+const INTRO_MS = 1600;
+
+function startIntro() {
+  if (!root.classList.contains("intro-wait")) return; // reduced motion, or the 2 s fallback ran
+  root.classList.replace("intro-wait", "intro-run");
+  const end = () => {
+    root.classList.remove("intro-run");
+    clearTimeout(timer);
+    document.removeEventListener("pointerdown", end, true);
+    document.removeEventListener("keydown", end, true);
+  };
+  const timer = setTimeout(end, INTRO_MS);
+  document.addEventListener("pointerdown", end, true);
+  document.addEventListener("keydown", end, true);
+}
 
 let data = null;
 let currentId = null;
@@ -35,7 +100,6 @@ function versionById(id) {
 }
 
 function renderModes() {
-  els.title.textContent = data.title;
   document.title = data.title;
   els.left.textContent = data.spectrum.left;
   els.right.textContent = data.spectrum.right;
@@ -119,6 +183,7 @@ function play(id) {
   loadTerminal(id);
   els.chooser.hidden = true;
   els.player.hidden = false;
+  document.body.classList.add("playing");
 }
 
 function backToChooser() {
@@ -126,6 +191,7 @@ function backToChooser() {
   els.slot.replaceChildren(); // removing the iframe closes the connection and ends that game
   els.player.hidden = true;
   els.chooser.hidden = false;
+  document.body.classList.remove("playing");
   currentId = null;
 }
 
@@ -217,4 +283,5 @@ fetch("versions.json", { cache: "no-store" })
   .catch((err) => {
     els.loadError.textContent = `Couldn't load the version list (${err.message}).`;
     els.loadError.hidden = false;
-  });
+  })
+  .finally(startIntro);

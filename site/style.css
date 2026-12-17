@@ -1,11 +1,44 @@
+/* ---- Themes. The script in <head> sets data-theme before the first paint; dark is the default. ---- */
 :root {
-  --bg: #0f1412;
-  --panel: #18201c;
-  --line: #2c3a33;
-  --text: #e6ede8;
-  --muted: #9aaba2;
-  --accent: #d9b45a;
+  color-scheme: dark;
+  --bg: #090b0f;
+  --panel: #11161d;
+  --raised: #1a222c;
+  --line: #2b3744;
+  --text: #e9edf2;
+  --muted: #a3afbd;
+  --accent: #8cc0ee;
+  --on-accent: #0b1218;
+  --error: #f3978c;
+  --select: rgba(72, 190, 122, 0.24);
+  --select-edge: #5fd08f;
+  --title-edge: #34383e;
+  --sign-tube: #d6edff;
+  --sign-near: #4aa8ff;
+  --sign-wide: #1f86ff;
+  --sign-near-opacity: 0.9;
+  --sign-wide-opacity: 0.95;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f0e4;
+  --panel: #fcf8f0;
+  --raised: #f3e3d9;
+  --line: #d9c4b5;
+  --text: #1d1917;
+  --muted: #5f5450;
+  --accent: #8f2a28;
+  --on-accent: #fdf7ee;
+  --error: #a3231f;
+  --select: rgba(46, 125, 78, 0.2);
+  --select-edge: #2e7d4e;
+  --title-edge: #c9b8a8;
+  --sign-tube: #c41d1d;
+  --sign-near: #e5322b;
+  --sign-wide: #ff4a3d;
+  --sign-near-opacity: 0.45;
+  --sign-wide-opacity: 0.55;
 }
 
 * { box-sizing: border-box; }
@@ -18,9 +51,8 @@ body {
 }
 
 header, main { max-width: 1400px; margin: 0 auto; padding: 1.25rem 1.5rem; }
-h1 { margin: 0 0 0.25rem; color: var(--accent); font-size: 1.8rem; }
 .lede, .hint, .muted { color: var(--muted); }
-.error { color: #f08a7e; }
+.error { color: var(--error); }
 
 .spectrum {
   display: flex;
@@ -65,7 +97,7 @@ button {
   padding: 0.35rem 0.8rem;
   cursor: pointer;
 }
-button:hover:not(:disabled) { background: var(--accent); color: var(--bg); }
+button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 button:disabled { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
 
 .player-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
@@ -104,7 +136,7 @@ button:disabled { color: var(--muted); border-color: var(--line); cursor: not-al
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 20, 18, 0.75);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
   border: 1px solid var(--line);
   color: var(--muted);
   opacity: 0.6;
@@ -114,7 +146,7 @@ button.fullscreen-toggle:hover:not(:disabled),
 button.fullscreen-toggle:focus-visible {
   opacity: 1;
   color: var(--accent);
-  background: rgba(15, 20, 18, 0.75);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
 }
 .fullscreen-toggle svg { display: block; }
 .fullscreen-toggle .icon-exit { display: none; }
@@ -181,3 +213,78 @@ body.no-scroll { overflow: hidden; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
 .about a { color: var(--accent); }
+
+/* ---- Title ---- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.title { margin: 0; }
+.title-defs { position: absolute; }
+.title-art {
+  display: block;
+  position: relative;
+  width: min(100%, 980px);
+  margin: 0 auto;
+}
+.title-art svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The sign is its own layer, so its flicker doesn't redraw the stone texture. */
+.title-art .title-sign { position: absolute; inset: 0; }
+.title-edge { fill: var(--title-edge); }
+.face-light { display: none; }
+:root[data-theme="light"] .face-light { display: inline; }
+:root[data-theme="light"] .face-dark { display: none; }
+.title-sign .tube { fill: var(--sign-tube); }
+.title-sign .glow-near { fill: var(--sign-near); opacity: var(--sign-near-opacity); }
+.title-sign .glow-wide { fill: var(--sign-wide); opacity: var(--sign-wide-opacity); }
+.title-art .stacked { display: none; }
+@media (max-width: 640px) {
+  .title-art { width: min(100%, 420px); }
+  .title-art .wide { display: none; }
+  .title-art .stacked { display: block; }
+}
+
+/* ---- Intro. The page's normal CSS is the finished state. "intro-wait" hides things until
+   versions.json is in; "intro-run" plays the animations; removing both skips to the end. ---- */
+.intro-wait .title-art { visibility: hidden; }
+.intro-run .title-stone { animation: title-drop 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) both; will-change: transform, opacity; }
+.intro-run .title-sign { animation: sign-on 0.7s linear 0.85s both; }
+@keyframes title-drop {
+  from { opacity: 0; transform: translateY(-70px); }
+  to { opacity: 1; transform: none; }
+}
+/* Two dips, so never more than three flashes in a second. */
+@keyframes sign-on {
+  0%, 8% { opacity: 0; }
+  12%, 26% { opacity: 0.85; }
+  30%, 52% { opacity: 0.12; }
+  56%, 72% { opacity: 0.9; }
+  76%, 84% { opacity: 0.45; }
+  90%, 100% { opacity: 1; }
+}
+
+.theme-toggle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--line);
+  border-radius: 50%;
+}
+.theme-toggle svg { display: block; }
+.theme-toggle .icon-moon { display: none; }
+:root[data-theme="light"] .theme-toggle .icon-moon { display: block; }
+:root[data-theme="light"] .theme-toggle .icon-sun { display: none; }
+
+/* While a game is open the title shrinks, so the terminal isn't pushed down the page. */
+body.playing .title-art { width: 260px; margin: 0; }
