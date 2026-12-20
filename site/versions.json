@@ -20,7 +20,7 @@
       "id": "directed",
       "label": "Directed",
       "description": "The Repaired version remade with Claude Code, with the author making the decisions. The ideas came from both the author and Claude: much of the code's structure was proposed by Claude and accepted by the author. It plays in a split screen, with the story on the left and scene art, menus and fights on the right. Original is the remake as it was first finished; Extended carries on from it with the author's changes after playing it.",
-      "facts": ["Time", "Author's messages (claude.ai chat)", "Lines changed vs Repaired (game code)"],
+      "facts": ["Time", "Author's messages (claude.ai chat)", "Lines changed vs Repaired (game code)", "Lines changed vs Directed Original (game code)"],
       "versions": ["collab", "collab-extended"]
     },
     {
@@ -115,7 +115,7 @@
       "status": "ready",
       "summary": "Directed's Original, carried on after the author played it through. Everything in Original is here too; the changes below were added on top.",
       "download": null,
-      "labor": {"Builds on": "Directed (Original)"},
+      "labor": {"Builds on": "Directed (Original)", "Time": "about 1.5 hours so far (owner's estimate)", "Author's messages (claude.ai chat)": "13 (in a claude.ai project)", "Lines changed vs Directed Original (game code)": "+948 / −116"},
       "prompt": null,
       "changes": [
         "Eating enough to move up a hunger level gives back the HP that hunger had taken away",
@@ -124,7 +124,16 @@
         "After the Guardian Beast, you now hurl the watch into the volcano",
         "Ending titles are centered word by word, like the title screen",
         "Fishing gives a fish 60% of the time and a turtle 40% (was 50/50)",
-        "Shell Armor costs 6 turtleshell shards (was 8)"
+        "Shell Armor costs 6 turtleshell shards (was 8)",
+        "Hidden perks: permanent rewards for playing in unusual ways. The game never says they exist or how to earn them; they last through deaths and endings, except Insanity",
+        "The live clock runs faster: one game minute every 0.75 real seconds (was 1)",
+        "The midnight reset adds a shatter: after the crack, the shards slip apart before the blotches spread",
+        "Being captured takes everything except the knife; you cut vines while hiding, so Escape can still be won",
+        "Animals can drop hide and bone, used in four new recipes: Bone Spear, Hide Armor, Wooden Shield and Torch",
+        "Torches help in the cave, steady a fraying mind, and weaken the Guardian Beast's focus",
+        "Craft asks for a kind of item first (weapons, armor and shields, or tools), so the longer list fits the screen",
+        "The Bone Spear taken from the village now matches the crafted one at 6 attack",
+        "A secret at the beach, for players who stay there long enough"
       ]
     },
     {

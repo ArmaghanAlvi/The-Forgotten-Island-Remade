@@ -78,8 +78,8 @@ systemLight.addEventListener("change", () => {
 
 applyTheme(currentTheme());
 
-// Intro. Plays once per page load, when versions.json is in (or has failed). Any click, tap or
-// key jumps to the end. The finished page is the normal CSS, so ending it is removing a class.
+// Intro. Plays once per page load, when versions.json is in (or has failed). It can't be skipped:
+// clicks and keys do nothing to it. The finished page is the normal CSS, so ending it is removing a class.
 // The last part ends at about 8.5 s. The rest is slack for a late first frame; nothing changes on screen.
 // This must stay longer than 3.16 s times --intro-scale in style.css, or the end is cut off.
 const INTRO_MS = 9300;
@@ -87,35 +87,7 @@ const INTRO_MS = 9300;
 function startIntro() {
   if (!root.classList.contains("intro-wait")) return; // reduced motion, or the 2 s fallback ran
   root.classList.replace("intro-wait", "intro-run");
-  const end = (event) => {
-    root.classList.remove("intro-run");
-    clearTimeout(timer);
-    document.removeEventListener("pointerdown", end, true);
-    document.removeEventListener("keydown", end, true);
-    if (event && event.type === "pointerdown") ignoreClickElsewhere(event.target);
-  };
-  const timer = setTimeout(end, INTRO_MS);
-  document.addEventListener("pointerdown", end, true);
-  document.addEventListener("keydown", end, true);
-}
-
-// The press that skips the intro makes everything appear at once, and on a touch screen its
-// click can land on a button that wasn't there yet. Let that click through only if it's on the
-// same control as the press. The next press or key ends the watch.
-function ignoreClickElsewhere(target) {
-  const control = (node) => node.closest("button, label, .glass");
-  const pressed = control(target);
-  const watch = new AbortController();
-  const listen = { capture: true, signal: watch.signal };
-  document.addEventListener("click", (event) => {
-    watch.abort();
-    if (control(event.target) === pressed) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }, listen);
-  for (const name of ["pointerdown", "keydown"]) {
-    document.addEventListener(name, () => watch.abort(), listen);
-  }
+  setTimeout(() => root.classList.remove("intro-run"), INTRO_MS);
 }
 
 let data = null;
