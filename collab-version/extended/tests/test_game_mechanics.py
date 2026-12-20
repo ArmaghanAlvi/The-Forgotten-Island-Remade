@@ -136,13 +136,13 @@ class ActionTests(unittest.TestCase):
 
     def eat_one(self, choice, rolls, hunger=12):
         """Hunt or fish with random.randint giving `rolls` in order (animal, delay, then
-        the fish's or turtle's own roll). Returns (hunger taken off, state, result text)."""
+        the fish's or turtle's own roll; when fishing, the animal roll is 1-10: 1-6 a fish). Returns (hunger taken off, state, result text)."""
         from unittest import mock
         state = GameState(inventory=("Wristwatch", "Bow"), weapon="Stone Spear",
                           weapon_dmg=4, hunger=hunger)
         ui = ScriptedUI([choice, "hit"])
         ui.start(state)
-        with mock.patch.object(mechanics.random, "randint", side_effect=list(rolls)):
+        with mock.patch.object(mechanics.random, "randint", side_effect=list(rolls) + [2] * 4):   # 2: no hide or bone
             mechanics.hunt(ui, state)
         return hunger - state.hunger, state, ui.calls_named("hunt_result")[0][0]
 
@@ -155,11 +155,11 @@ class ActionTests(unittest.TestCase):
 
     def test_fishing_hunger_values(self):
         for roll in (1, 2, 3):                        # a fish: -1 to -3, random as before
-            eaten, _, text = self.eat_one("Fish", (0, 5, roll))
+            eaten, _, text = self.eat_one("Fish", (6, 5, roll))
             self.assertEqual(eaten, roll)
             self.assertTrue(text.startswith("You hit the fish!"))
         for shards in (2, 3, 4):                      # a turtle: -3, plus 2-4 shell shards
-            eaten, state, text = self.eat_one("Fish", (1, 5, shards))
+            eaten, state, text = self.eat_one("Fish", (7, 5, shards))
             self.assertEqual(eaten, 3)
             self.assertEqual(state.materials["turtle_shell"], shards)
             self.assertIn(f"You also found {shards} turtleshell shards.", text)
@@ -183,24 +183,28 @@ class ActionTests(unittest.TestCase):
         state = GameState()
         ui = ScriptedUI(["Collect resources", "Sticks", "Stone",
                          "Collect resources", "Sticks", "Stone",
-                         "Craft", "Stone Ax",
+                         "Craft", "Tools", "Stone Ax",
                          "Craft", "Back", "Collect resources", "Vines", "Vines"])
         ui.start(state)
         mechanics.manage_resources(ui, state)
         mechanics.manage_resources(ui, state)
-        self.assertEqual(state.materials, {"sticks": 2, "stone": 2, "vines": 4, "turtle_shell": 0})
+        self.assertEqual(state.materials, {"sticks": 2, "stone": 2, "vines": 4, "turtle_shell": 0,
+                                           "hide": 0, "bone": 0})
         self.assertIn("Stone Ax", state.inventory)
         self.assertIn("You crafted a stone ax!\n-2 sticks\n-2 stone", [a[0] for a in ui.calls_named("notice")])
 
     def test_craft_disabled_reasons(self):
         state = GameState(weapon="Stone Spear", weapon_dmg=4)
-        state.materials.update(sticks=4, stone=0)
-        ui = ScriptedUI(["Craft", "Back", "Collect resources", "Vines", "Vines",
+        state.materials.update(sticks=4, stone=0, bone=2, hide=1)   # Bone Spear, Torch: open the kinds
+        ui = ScriptedUI(["Craft", "Weapons", "Back", "Tools", "Back", "Back",
+                         "Collect resources", "Vines", "Vines",
                          "Collect resources", "Vines", "Vines"])
         ui.start(state)
         mechanics.manage_resources(ui, state)
-        craft_menu = next(a for a in ui.calls_named("menu") if a[0] == "What do you want to craft?")
-        disabled = craft_menu[2]
+        disabled = {}
+        for a in ui.calls_named("menu"):
+            if a[0] == "What do you want to craft?":
+                disabled.update(a[2])
         self.assertEqual(disabled["Wooden Spear: 4 sticks"], "You already have a better weapon")
         self.assertEqual(disabled["Stone Ax: 2 sticks, 2 stone"], "You don't have sufficient materials.")
 

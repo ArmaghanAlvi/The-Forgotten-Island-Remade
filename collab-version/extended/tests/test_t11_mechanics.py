@@ -57,16 +57,27 @@ class HungerTests(unittest.TestCase):
         state.add_hunger(1)
         self.assertEqual(state.hp, 12)
 
-    def test_eating_raises_the_cap_but_does_not_heal(self):
+    def test_eating_gives_back_the_hp_hunger_took(self):
+        # Extended: when eating raises the cap, HP goes up by as much as the cap did
         state, ui = started(GameState(hunger=15, hp=14, weapon="Stone Spear", weapon_dmg=4),
                             ["Fish", "hit"])
         random.seed(1)
         mechanics.hunt(ui, state)
         self.assertLess(state.hunger, 15)
-        self.assertEqual(state.hp, 14)
         self.assertEqual(state.hp_cap(), 17)
+        self.assertEqual(state.hp, 17)                       # Starving -> Hungry: +3
         state.eat(50)
-        self.assertEqual((state.hunger, state.hp), (0, 14))
+        self.assertEqual((state.hunger, state.hp), (0, 20))  # Hungry -> Full: +3
+
+    def test_eating_heals_only_what_the_cap_gave_back(self):
+        state = GameState(hunger=12, hp=10)                  # Hungry, hurt in a fight
+        self.assertEqual(state.eat(1), 0)                    # still Hungry: no change
+        self.assertEqual(state.hp, 10)
+        self.assertEqual(state.eat(4), 3)                    # 7: Satiated, cap 17 -> 20
+        self.assertEqual(state.hp, 13)
+        state = GameState(hunger=16, hp=5)                   # Starving
+        self.assertEqual(state.eat(10), 6)                   # 6: Satiated, cap 14 -> 20
+        self.assertEqual(state.hp, 11)
 
     def test_starving_penalties_in_combat_stats(self):
         fed = combat_stats(GameState(weapon="Magic Spear", weapon_dmg=8,
@@ -975,7 +986,7 @@ class GearTests(unittest.TestCase):
 
         bone, armor = seen["Bone Spear"]
         self.assertEqual((bone["attack"] + starving(bone), bone["focus"], bone["armor"], armor),
-                         (3, 2, 1, "Leather Tunic"))
+                         (6, 2, 1, "Leather Tunic"))   # Extended: was 3
         magic, armor = seen["Magic Spear"]
         self.assertEqual((magic["attack"] + starving(magic), magic["focus"], magic["armor"],
                           magic["heal"] + starving(magic), armor), (8, 5, 5, 5, "Magic Tunic"))

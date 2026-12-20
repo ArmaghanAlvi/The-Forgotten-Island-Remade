@@ -19,7 +19,7 @@ Rules (the 2022 dayRestart + module-level while loop, with T11's clock and sanit
 """
 from __future__ import annotations
 
-from game import endings, story
+from game import endings, perks, story
 from game.state import (DEATH_SANITY_COST, LOOP_DATE, RESET_SANITY_COST, SANITY_MAX,
                         GameState, TimeUp)
 
@@ -54,7 +54,14 @@ def _play(ui, state: GameState) -> None:
         except TimeUp as up:
             outcome = up.reason      # "midnight" | "starved"
 
+        if outcome == "insanity":
+            perks.clear(state)       # Extended: the Insanity ending takes every perk
+        else:
+            # Extended: the life just ended (a death, the reset or an ending)
+            perks.on_life_end(state)
+
         if outcome in ENDING_OUTCOMES or outcome == "insanity":
+            perks.tell_story(ui, state)    # before the ending takes the screen
             state.clock_paused = True
             try:
                 decision = endings.run_ending(ui, state, outcome)
@@ -90,6 +97,7 @@ def _play(ui, state: GameState) -> None:
             cost = DEATH_SANITY_COST
             state.sanity -= cost
             ui.death()
+        perks.tell_story(ui, state)        # Extended: unlocks, once the death or reset has played
         ui.clear_story()
 
 

@@ -11,13 +11,14 @@ class StateTests(unittest.TestCase):
         self.assertEqual(set(snap), {
             "hp", "max_hp", "hp_cap", "cap_reason", "hunger", "sanity", "attack", "armor",
             "weapon", "armor_name", "items", "materials", "watch", "minutes", "day",
-            "health_word", "hunger_word", "sanity_word"})
+            "health_word", "hunger_word", "sanity_word", "perks"})
         self.assertEqual(snap["max_hp"], 20)
         self.assertEqual((snap["hp"], snap["hp_cap"], snap["cap_reason"]), (17, 17, "Hungry"))
         self.assertEqual((snap["hunger"], snap["sanity"], snap["minutes"], snap["watch"]),
                          (12, 20, 0, "6:00 AM"))
         self.assertEqual(snap["items"], ("Wristwatch",))
-        self.assertEqual(snap["materials"], {"sticks": 0, "stone": 0, "vines": 0, "turtle_shell": 0})
+        self.assertEqual(snap["materials"], {"sticks": 0, "stone": 0, "vines": 0, "turtle_shell": 0,
+                                             "hide": 0, "bone": 0})
         self.assertEqual((snap["health_word"], snap["hunger_word"], snap["sanity_word"]),
                          ("Healthy", "Hungry", "Sane"))
 

@@ -285,7 +285,7 @@ class HealAndArmorTests(unittest.TestCase):
 
     def test_shell_armor_refused_when_armor_is_better(self):
         shell = next(r for r in RECIPES if r.name == "Shell Armor")
-        mats = {"sticks": 0, "stone": 0, "vines": 0, "turtle_shell": 8}
+        mats = {"sticks": 0, "stone": 0, "vines": 0, "turtle_shell": 6}
         better = GameState(armor_name="Chain Mail Armor", armor=2, materials=dict(mats))
         self.assertEqual(craft_disabled_reason(better, shell), "You already have better armor")
         for armor in (0, 1):            # same rule as the weapons: equal is allowed

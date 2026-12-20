@@ -142,24 +142,26 @@ class UITest(unittest.TestCase):
 # 1. The live clock
 # ---------------------------------------------------------------------------------------
 class TestLiveClock(UITest):
-    def test_whole_seconds_and_the_remainder_carries_over(self):
+    def test_whole_steps_and_the_remainder_carries_over(self):
+        # one in-game minute per tui.LIVE_MINUTE (0.75) real seconds
         ui = self.ui
+        self.assertEqual(tui.LIVE_MINUTE, 0.75)
         f1 = tui._Frame(ui, Hold(9), live=True)
         self.assertIsNone(ui._advance_clock(f1, 10.0))          # the first frame only starts it
-        ui._advance_clock(f1, 12.5)
+        ui._advance_clock(f1, 12.0)                             # 2.0 s = 2 minutes + 0.5
         self.assertEqual(self.state.advanced, [1, 1])
         self.assertAlmostEqual(ui._clock_carry, 0.5)
         f2 = tui._Frame(ui, Hold(9), live=True)                 # time between views doesn't count
         ui._advance_clock(f2, 100.0)
-        ui._advance_clock(f2, 100.4)
+        ui._advance_clock(f2, 100.2)                            # 0.5 + 0.2 = 0.7
         self.assertEqual(len(self.state.advanced), 2)
-        ui._advance_clock(f2, 100.6)                            # 0.5 + 0.6 = 1.1
+        ui._advance_clock(f2, 100.4)                            # 0.7 + 0.2 = 0.9
         self.assertEqual(len(self.state.advanced), 3)
-        self.assertAlmostEqual(ui._clock_carry, 0.1)
+        self.assertAlmostEqual(ui._clock_carry, 0.15)
 
     def test_runs_inside_an_overlay_view(self):
-        self.ui.run(Hold(3.0))
-        self.assertIn(len(self.state.advanced), (2, 3))
+        self.ui.run(Hold(3.0))                                  # 3.0 / 0.75 = 4 minutes
+        self.assertIn(len(self.state.advanced), (3, 4))
         self.assertTrue(all(n == 1 for n in self.state.advanced))
 
     def test_watch_updates_live(self):
@@ -748,7 +750,7 @@ class TestBossPhaseBar(UITest):
 
     def bar_color(self, needle):
         cells = bar_left_of(self, needle)
-        return cells[0][1]
+        return cells[-1][1]        # Extended: the enemy's bar is filled from the right
 
     def temperament_color(self, name):
         x, y = self.find(self.right_half(), name)
@@ -800,6 +802,18 @@ class TestBossPhaseBar(UITest):
         text = self.text(self.right_half())
         self.assertIn("Temperament Defensive", text)
         self.assertNotIn("Temperament:", text)
+
+    def test_bars_drain_away_from_each_other(self):
+        # Extended: the player's bar empties toward the left, the enemy's toward the right
+        info = {"temperament": "Defensive", "attack": 2, "armor": 1, "heal": 1}
+        self.state.hp = 10
+        self.ui.combat_begin("goblin", 10, 10, 10, 20, info)
+        self.ui.combat_event("enemy", "damage", 5, 5)
+        self.ui._render()
+        player = "".join(ch for ch, _fg in bar_left_of(self, "10/20"))
+        enemy = "".join(ch for ch, _fg in bar_left_of(self, "5/10"))
+        self.assertRegex(player, r"^█+░+$")
+        self.assertRegex(enemy, r"^░+█+$")
 
     def test_boss_flag_only_from_enemy_info(self):
         info = dict(self.BOSS)

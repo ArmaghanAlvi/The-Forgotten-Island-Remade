@@ -64,6 +64,9 @@ T12c:
     Aggressive BAD) instead of the 20% rule, and follows every "temperament" event.
     Other enemies keep the 20% rule.
 
+Extended: the enemy's HP bar is mirrored. It fills from the right and drains toward the
+right, while the player's drains toward the left, as before.
+
 All combat state lives in the module-level `_state`, reset by begin(). Every
 animation is stored with its start time, so whichever view is running (choose,
 event, end) keeps drawing it: a floating "-2" that outlasts its event keeps
@@ -109,6 +112,7 @@ FADE_STEPS = 8
 LOW_HP_FRACTION = 0.2        # bar is BAD at 20% of max or less
 CAP_COLOR = (62, 62, 62)     # the capped part of the player's HP bar (T12c), dark grey
 RUN_DISABLED = "You can't run from this fight"
+BLOCK_DISABLED = "Reckless: you never block"      # Extended: the Reckless perk
 HINT = "1-5, arrows + Enter, or click"
 GROUND_CHAR = "▔"
 MAX_TIP_LINES = 3
@@ -402,7 +406,7 @@ def all_help_texts(st: "CombatState") -> list:
     focused = dict(base)
     focused["attack"] = base.get("attack", 0) + (st.player.focus_amount or base.get("focus", 0))
     texts.append(help_texts(focused).get("attack", ""))
-    return texts + [RUN_DISABLED, HINT]
+    return texts + [RUN_DISABLED, BLOCK_DISABLED, HINT]
 
 
 # ---------------------------------------------------------------------------------------
@@ -551,6 +555,7 @@ class CombatState:
         self.foe = Side(enemy_symbol(enemy), float(enemy_hp), float(enemy_max))
         self.group: ButtonGroup | None = None
         self.can_run = True
+        self.can_block = True                     # False with the Reckless perk
         self.active = False
         self.scene: str | None = None            # ground color
         self.stats_fn = None                      # () -> combat_stats dict (T10)
@@ -577,6 +582,12 @@ class CombatState:
         run.tooltip = RUN_DISABLED if run.disabled else texts.get("run")
         if run.disabled and self.group.focus == ACTIONS.index("run"):
             self.group.focus = None
+        block = self.group.buttons[ACTIONS.index("block")]
+        block.disabled = not self.can_block
+        if block.disabled:
+            block.tooltip = BLOCK_DISABLED
+            if self.group.focus == ACTIONS.index("block"):
+                self.group.focus = None
         return self.group
 
 
@@ -653,17 +664,23 @@ def reset() -> None:
 #                                       Drawing
 # ---------------------------------------------------------------------------------------
 def _draw_bar(term, x: int, y: int, width: int, side: Side, now: float,
-              cap: float | None = None, color=None) -> None:
+              cap: float | None = None, color=None, mirrored: bool = False) -> None:
     """An HP bar and its "hp/max" numbers. cap (T12c): the rightmost capped_cells are
-    CAP_COLOR and HP shows no higher than the cap. color: instead of the 20% rule."""
+    CAP_COLOR and HP shows no higher than the cap. color: instead of the 20% rule.
+    mirrored (the enemy's bar): filled from the right, so it drains toward the right."""
     hp, shown = side.hp_at(now), side.shown_hp(now)
     capped = capped_cells(cap, side.max_hp, width)
     if capped:
         hp, shown = min(hp, cap), min(shown, cap)
     filled = min(bar_cells(shown, side.max_hp, width), width - capped)
     color = color or bar_color(hp, side.max_hp)
-    term.put(x, y, "█" * filled, color, BLACK)
-    term.put(x + filled, y, "░" * (width - filled - capped), DIM, BLACK)
+    if mirrored:
+        empty = width - filled - capped
+        term.put(x, y, "░" * empty, DIM, BLACK)
+        term.put(x + empty, y, "█" * filled, color, BLACK)
+    else:
+        term.put(x, y, "█" * filled, color, BLACK)
+        term.put(x + filled, y, "░" * (width - filled - capped), DIM, BLACK)
     if capped:
         term.put(x + width - capped, y, "█" * capped, CAP_COLOR, BLACK)
     term.put(x + width + 1, y, f"{fmt_num(hp)}/{fmt_num(side.max_hp)}", TEXT, BLACK)
@@ -717,7 +734,7 @@ def draw_arena(term, lay: CombatLayout, st: CombatState, now: float) -> None:
     if lay.bar_y >= a.y:
         _draw_bar(term, px, lay.bar_y, bar_w, st.player, now, cap=player_cap(st)[0])
         foe_color = boss_bar_color(st.info.get("temperament")) if st.info.get("boss") else None
-        _draw_bar(term, ex, lay.bar_y, bar_w, st.foe, now, color=foe_color)
+        _draw_bar(term, ex, lay.bar_y, bar_w, st.foe, now, color=foe_color, mirrored=True)
     if lay.label_y is not None and lay.label_y >= a.y:
         term.put(px, lay.label_y, "You", DIM, BLACK)
         name = st.title()[: bar_w + 1 + num_w]
@@ -745,8 +762,8 @@ def draw_combat(term, rect, now: float, st: CombatState | None = None, choosing:
     tip = group.hovered_tooltip() if (choosing or group.hover is not None) else None
     if tip:
         action = _hovered_action(group)
-        run_off = action == "run" and group.buttons[ACTIONS.index("run")].disabled
-        segs = [(tip, None)] if run_off else help_segments(action, tip)
+        off = action in ("run", "block") and group.buttons[ACTIONS.index(action)].disabled
+        segs = [(tip, None)] if off else help_segments(action, tip)
         draw_tooltip(term, rect, segs, TEXT, lay.tooltip_lines)
     elif choosing:
         draw_tooltip(term, rect, HINT, DIM, lay.tooltip_lines)
@@ -903,9 +920,10 @@ def begin(ui, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info=None
     ui.run(TimedView(st, start))
 
 
-def choose(ui, can_run) -> str:
+def choose(ui, can_run, can_block=True) -> str:
     st = _state
     st.can_run = bool(can_run)
+    st.can_block = bool(can_block)
     if st.group is not None:
         st.group.chosen = None
         st.group.pressed = None

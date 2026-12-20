@@ -1,7 +1,7 @@
 """Throwaway composer for T3 scene art.
 
 Draws each scene on a 72x22 canvas from hand-drawn sprites plus seeded
-texture, then writes collab-version/art/scenes.py as plain literal data.
+texture, then writes collab-version/extended/art/scenes.py as plain literal data.
 Run with python3.12 from anywhere.
 """
 import math
@@ -10,7 +10,7 @@ import textwrap
 from pathlib import Path
 
 W, H = 72, 22
-OUT = Path(__file__).resolve().parent.parent / "collab-version" / "art" / "scenes.py"
+OUT = Path(__file__).resolve().parent.parent / "collab-version" / "extended" / "art" / "scenes.py"
 
 PALETTE = {
     "W": (235, 238, 242),  # white: foam, cloud, sail

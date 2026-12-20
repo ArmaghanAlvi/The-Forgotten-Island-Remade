@@ -280,7 +280,7 @@ for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
 const TERMINAL_THEMES = {
   dark: { background: "#090b0f", foreground: "#e1e6ec", cursor: "#8cc0ee" },
   light: {
-    background: "#f6f0e4", // must equal PAPER in collab-version/ui/term.py, or a seam shows
+    background: "#f6f0e4", // must equal PAPER in collab-version/*/ui/term.py, or a seam shows
     foreground: "#1d1917",
     cursor: "#8f2a28",
     cursorAccent: "#f6f0e4",
@@ -304,10 +304,13 @@ const TERMINAL_THEMES = {
   },
 };
 
+// Directed's versions (Original and Extended) paint their own split screen.
+const DIRECTED_IDS = new Set(["collab", "collab-extended"]);
+
 function terminalUrl(id, theme) {
   const colors = { ...TERMINAL_THEMES[theme] };
   // Directed paints its own pure black, so match it or its edges show.
-  if (id === "collab" && theme === "dark") colors.background = "#000000";
+  if (DIRECTED_IDS.has(id) && theme === "dark") colors.background = "#000000";
   const query = new URLSearchParams([["arg", id], ["arg", theme], ["theme", JSON.stringify(colors)]]);
   return `${window.TERMINAL_URL}/?${query}`;
 }
@@ -357,7 +360,7 @@ function play(id) {
   const v = versionById(id);
   if (!v || v.status !== "ready") return;
   currentId = id;
-  els.nowPlaying.textContent = v.label;
+  els.nowPlaying.textContent = v.fullLabel || v.label; // e.g. "Directed (Extended)", not a bare "Extended"
   renderAbout(v);
   loadTerminal(id);
   els.chooser.hidden = true;

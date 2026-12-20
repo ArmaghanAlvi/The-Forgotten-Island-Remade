@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.12
-"""T5 menus demo: python3.12 tools/demo_menus.py [--stub] (from inside collab-version/).
+"""T5 menus demo: python3.12 tools/demo_menus.py [--stub] (from inside collab-version/extended/).
 
 Runs, in order:
   1. the action menu with Hunt disabled

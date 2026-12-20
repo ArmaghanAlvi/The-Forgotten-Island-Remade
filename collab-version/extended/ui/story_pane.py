@@ -152,7 +152,8 @@ class StoryPane:
 
     def set_centered(self, on: bool) -> None:
         """Ending mode (T10): text lines wrap at min(100, width - 4) and are centered one
-        by one; each banner is centered as a block (one offset for all its lines)."""
+        by one; each banner is centered as a block (one offset for all its lines), and
+        since Extended each part of a banner between empty lines is its own block."""
         on = bool(on)
         if on != self.centered:
             self.centered = on
@@ -186,9 +187,23 @@ class StoryPane:
             if not lines[-1].strip():
                 lines = lines[:-1]
         parsed = [parse_styled(line) for line in lines]
-        width = max((len(plain.rstrip()) for plain, _ in parsed), default=0)
+        # Extended: in ending mode each part of the banner between empty lines (each word
+        # of the ending's title) is centered on its own, like the title screen's words.
+        group: list = []
+
+        def flush() -> None:
+            width = max((len(plain.rstrip()) for plain, _ in group), default=0)
+            for plain, flags in group:
+                self._append(("block", plain, fg, False, flags, width))
+            group.clear()
+
         for plain, flags in parsed:
-            self._append(("block", plain, fg, False, flags, width))
+            if plain.strip():
+                group.append((plain, flags))
+            else:
+                flush()
+                self._append(("block", plain, fg, False, flags, 0))
+        flush()
 
     def _append(self, entry) -> None:
         self.entries.append(entry)

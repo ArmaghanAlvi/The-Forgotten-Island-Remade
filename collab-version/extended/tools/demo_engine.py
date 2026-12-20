@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T2 engine demo: python3.12 tools/demo_engine.py (from inside collab-version/).
+"""T2 engine demo: python3.12 tools/demo_engine.py (from inside collab-version/extended/).
 
 Left half: scrolling text and the last key or mouse event.
 Right half: a colored test pattern standing in for art, a status box, and an

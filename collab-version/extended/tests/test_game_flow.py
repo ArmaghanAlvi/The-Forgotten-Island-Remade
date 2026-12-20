@@ -4,7 +4,8 @@ import random
 import unittest
 
 from game import endings, flow
-from game.mechanics import ACTIONS, RECIPES, craft_disabled_reason
+from game.mechanics import (ACTIONS, CRAFT_KIND_PROMPT, CRAFT_KINDS, RECIPES, craft_disabled_reason,
+                            recipes_of)
 from game.state import GameState
 from ui.plain import OutOfAnswers, ScriptedUI
 
@@ -62,7 +63,8 @@ class RoutePlayer(ScriptedUI):
             if self.fight_turns > 40 and "Run" in options:
                 return "run"
             # T11: block a big stacked hit (the boss focuses up to +15)
-            if self.enemy_focus >= 10:
+            # (Extended: not with the Reckless perk, which disables Block)
+            if self.enemy_focus >= 10 and "Block" not in disabled:
                 return "block"
             if st.hp <= 8:
                 return "heal"
@@ -80,6 +82,10 @@ class RoutePlayer(ScriptedUI):
             return "Manage resources"
         if options == ["Collect resources", "Craft"]:
             return "Craft" if "Craft" not in disabled and self._wanted_recipe() else "Collect resources"
+        if prompt == CRAFT_KIND_PROMPT:          # Extended: the kind, then the recipe
+            label = self._wanted_recipe()
+            return next((k for k in CRAFT_KINDS
+                         if any(r.label == label for r in recipes_of(k))), "Back")
         if prompt == "What do you want to craft?":
             return self._wanted_recipe() or "Back"
         if options == ["Sticks", "Stone", "Vines"]:
@@ -131,7 +137,7 @@ class EndingTests(unittest.TestCase):
 
     def test_new_beginnings_ending(self):
         ui = RoutePlayer("talk")
-        state = play(ui, 46)     # T11c: a seed whose route beats the boss on day one
+        state = play(ui, 115)     # a seed whose route beats the boss on day one (Extended items: was 46)
         self.assertEqual(state.endings, {"new_beginnings"})
         self.assertIn(("Guardian Beast", 100, 100), [args[:3] for args in ui.calls_named("combat_begin")])
         self.assertIn((False,), ui.calls_named("combat_choose"))   # can't run from the boss
@@ -166,7 +172,7 @@ class EndingTests(unittest.TestCase):
 
         ui = Recorder("talk", last="Continue", limit=1000)
         with self.assertRaises(OutOfAnswers):
-            play(ui, 46)
+            play(ui, 115)
         self.assertIn("new_beginnings", ui.state.endings)
         self.assertIn((False,), ui.calls_named("ending_mode"))
         # first scene change after the ending: a new day at sanity 20 - 4, nothing counted
@@ -189,7 +195,7 @@ class EndingTests(unittest.TestCase):
                           death_count=3, restarts=2, sanity=17)
         ui = Recorder("talk", last="Play again", limit=1000)
         with self.assertRaises(OutOfAnswers):
-            play(ui, 46, state)
+            play(ui, 115, state)
         self.assertIn("You have unlocked all of the endings!", ui.output)
         # play again: back to the intro with a clean state that keeps the endings
         self.assertEqual(seen, [("beach", 0, 0, 1, 20, "manual", {"escape", "insanity", "new_beginnings"})])

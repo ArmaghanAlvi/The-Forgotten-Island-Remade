@@ -13,7 +13,7 @@ listed here so docs/RUNTIME_CONSTRAINTS.md can cite it:
                              3.12+ prints for backslashes in the ASCII art
   - working directory        the version's own folder
   - FI_THEME=light|dark      the page's theme, from the second ?arg=; read only
-                             by Directed (collab-version/ui/term.py)
+                             by Directed (collab-version/*/ui/term.py)
   - session limit            the game is ended after SESSION_LIMIT seconds
 """
 import json

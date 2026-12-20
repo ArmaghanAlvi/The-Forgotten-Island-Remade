@@ -1,7 +1,7 @@
 """Render art/scenes.py to an HTML page, to look at the scenes in a browser.
 
-How to use (from inside collab-version/, with python3.12):
-    python3.12 tools/art_html.py                 # writes ../scratch/art.html
+How to use (from inside collab-version/extended/, with python3.12):
+    python3.12 tools/art_html.py                 # writes ../../scratch/art.html
     python3.12 tools/art_html.py --overlay       # also marks the minimum-size menu overlay area
     python3.12 tools/art_html.py out.html        # writes to the path given instead
 
@@ -12,8 +12,8 @@ import html
 import sys
 from pathlib import Path
 
-GAME_DIR = Path(__file__).resolve().parent.parent       # collab-version/
-REPO = GAME_DIR.parent
+GAME_DIR = Path(__file__).resolve().parent.parent       # collab-version/extended/
+REPO = GAME_DIR.parent.parent                             # the repo root
 sys.path.insert(0, str(GAME_DIR))
 from art.scenes import SCENES  # noqa: E402
 

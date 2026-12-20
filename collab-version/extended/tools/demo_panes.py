@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T4 demo: python3.12 tools/demo_panes.py (from inside collab-version/).
+"""T4 demo: python3.12 tools/demo_panes.py (from inside collab-version/extended/).
 
 A fake ~90-second sequence that uses only TerminalUI's own parts (no menus,
 hunt or combat views):

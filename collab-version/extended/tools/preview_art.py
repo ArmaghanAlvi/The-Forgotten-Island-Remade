@@ -1,6 +1,6 @@
 """Preview the scene art in a terminal with 24-bit color.
 
-Usage (from inside collab-version/):
+Usage (from inside collab-version/extended/):
     python3.12 tools/preview_art.py            # every scene, with its name
     python3.12 tools/preview_art.py beach      # one scene
     python3.12 tools/preview_art.py --crop beach   # cropped evenly to 60x18

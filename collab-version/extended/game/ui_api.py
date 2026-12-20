@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 class GameUI(ABC):
     """T11: while the player is in control (menus, story choices, notices, the hunt and
-    combat), TerminalUI runs the live clock, state.advance_minutes(1) per real second,
+    combat), TerminalUI runs the live clock, state.advance_minutes(1) per 0.75 real seconds,
     and raises game.state.TimeUp(reason) out of the call when it returns a reason."""
 
     # ---- lifecycle -------------------------------------------------------------------
@@ -111,8 +111,10 @@ class GameUI(ABC):
         its current phase."""
 
     @abstractmethod
-    def combat_choose(self, can_run: bool) -> str:
-        """Returns "attack" | "block" | "heal" | "focus" | "run"."""
+    def combat_choose(self, can_run: bool, can_block: bool = True) -> str:
+        """Returns "attack" | "block" | "heal" | "focus" | "run". can_block (Extended) is
+        False with the Reckless perk: Block is shown disabled. The game passes it only
+        when it is False."""
 
     @abstractmethod
     def combat_event(self, who: str, kind: str, amount: float = 0,

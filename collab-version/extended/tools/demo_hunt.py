@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T6 hunt/fish demo: python3.12 tools/demo_hunt.py (from inside collab-version/).
+"""T6 hunt/fish demo: python3.12 tools/demo_hunt.py (from inside collab-version/extended/).
 
 Plays several rounds of the hunting/fishing minigame against a minimal stand-in
 ui built from T2's engine (story text on the left, a test pattern for the art

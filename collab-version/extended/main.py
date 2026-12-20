@@ -1,4 +1,4 @@
-"""The Forgotten Island (collab version): title screen, then the game.
+"""The Forgotten Island (collab version, Extended): title screen, then the game.
 
 The title screen keeps the 2022 art and layout, centered in the terminal (T9); when the terminal is
 resized while it is up, it redraws the title and the waiting prompt centered for the new width

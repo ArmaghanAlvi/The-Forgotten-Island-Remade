@@ -46,7 +46,7 @@ INVENTORY_HINT = "Esc or Inventory to close"
 UP_IS_GOOD = ("hp", "hp_cap", "attack", "armor", "sanity")
 UP_IS_BAD = ("hunger",)
 MATERIAL_LABELS = {"sticks": "Sticks", "stone": "Stone", "vines": "Vines",
-                   "turtle_shell": "Turtle shell"}
+                   "turtle_shell": "Turtle shell", "hide": "Hide", "bone": "Bone"}
 COMBAT_PANEL_TITLE = "Combat stats"
 # Colors of the combat numbers (T10b), in this panel and in the combat hover text
 VALUE_COLORS = {"attack": BAD, "block": BLOCK, "heal": GOOD, "focus": FOCUS}
@@ -90,6 +90,19 @@ def sanity_of(s: dict) -> tuple[str, object]:
         return str(s.get("sanity_word") or sanity_word(n)), n
     n = max(0, MAX_SANITY - (s.get("insanity") or 0))
     return sanity_word(n), n
+
+
+def perks_text(names, room: int) -> str:
+    """The Perks row's value (Extended): the perk names if they fit in `room` columns,
+    else their short names, else how many there are."""
+    names = list(names or ())
+    if not names:
+        return ""
+    from game.perks import SHORT_NAMES
+    for text in (", ".join(names), ", ".join(SHORT_NAMES.get(n, n) for n in names)):
+        if len(text) <= room:
+            return text
+    return f"{len(names)} (see Inventory)"
 
 
 def hp_pieces(s: dict) -> list[tuple[str, str]]:
@@ -192,6 +205,9 @@ def diff_snapshots(old: dict | None, new: dict) -> dict[str, str]:
         d = direction(key, old.get(key), new.get(key))
         if d:
             out[key] = d
+
+    if set(new.get("perks") or ()) - set(old.get("perks") or ()):
+        out["perks"] = "good"            # Extended: a new perk
 
     gained = lost = False
     for key, number in (("weapon", "attack"), ("armor_name", "armor")):
@@ -665,6 +681,8 @@ class ScenePane:
             ("Hunger", [(f"{s.get('hunger_word', '')} ({fmt(s.get('hunger', 0))})", "hunger")]),
             ("Sanity", [(f"{sanity_w} ({fmt(sanity_n)})", "sanity")]),
         ]
+        if s.get("perks"):        # Extended: no Perks row until the first perk
+            rows_left.append(("Perks", [(perks_text(s["perks"], room), "perks")]))
         lines_right = [
             ("Attack", fmt(s["attack"]), "attack"),
             ("Armor", fmt(s["armor"]), "armor"),
@@ -767,6 +785,25 @@ class ScenePane:
             cx = inner.x + label_w + (k % 2) * col_w
             fg = self.flash_color("material:" + name, now)
             term.put(cx, cy, f"{label} {mats.get(name, 0)}"[:col_w], fg, bold=fg is not TEXT)
+        y += (len(MATERIAL_LABELS) + 1) // 2
+
+        # Extended: the perks and what they do (no section until the first perk)
+        perk_names = list(s.get("perks") or ())
+        if perk_names:
+            from game.perks import SHORT_EFFECTS
+            if y < r.bottom - 2:
+                term.put(inner.x, y, "Perks", DIM)
+            fg = self.flash_color("perks", now)
+            for name in perk_names:
+                if y >= r.bottom - 2:
+                    break
+                room = max(0, inner.w - label_w)
+                text = f"{name}: {SHORT_EFFECTS.get(name, '')}"
+                if len(text) > room:
+                    text = name
+                term.put(inner.x + label_w, y, text[: max(0, inner.w - label_w)], fg,
+                         bold=fg is not TEXT)
+                y += 1
 
         draw_tooltip(term, r, INVENTORY_HINT, DIM)
 

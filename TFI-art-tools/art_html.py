@@ -1,10 +1,10 @@
-"""Render collab-version/art/scenes.py to scratch/art.html, with the menu overlay area marked."""
+"""Render collab-version/extended/art/scenes.py to scratch/art.html, with the menu overlay area marked."""
 import html
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "collab-version"))
+sys.path.insert(0, str(ROOT / "collab-version" / "extended"))
 from art.scenes import SCENES  # noqa: E402
 
 overlay = "--overlay" in sys.argv

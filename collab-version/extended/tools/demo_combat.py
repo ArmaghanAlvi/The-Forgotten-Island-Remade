@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T7 combat view demo: python3.12 tools/demo_combat.py (from inside collab-version/).
+"""T7 combat view demo: python3.12 tools/demo_combat.py (from inside collab-version/extended/).
 
 Runs ui/combat_view.py against a minimal stand-in ui built from T2's engine
 (story log on the left, forest art and a frozen status box on the right).

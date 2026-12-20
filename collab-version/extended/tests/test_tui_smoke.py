@@ -191,6 +191,10 @@ class Route(ScriptedUI):
             if options == ["Sticks", "Stone", "Vines"]:
                 short = {k: need[k] - st.materials[k] for k in ("sticks", "stone", "vines")}
                 return max(("sticks", "stone", "vines"), key=lambda k: short[k]).capitalize()
+            if prompt == mechanics.CRAFT_KIND_PROMPT:      # Extended: the kind first
+                r = self._craftable(crafts)
+                return next((k for k in mechanics.CRAFT_KINDS if r in mechanics.recipes_of(k)),
+                            mechanics.CRAFT_BACK)
             if prompt == "What do you want to craft?":
                 r = self._craftable(crafts)
                 return r.label if r else mechanics.CRAFT_BACK
@@ -382,7 +386,7 @@ class TestSmoke(unittest.TestCase):
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_new_beginnings_ending(self):
-        game = self.play(7, "new_beginnings")      # T11b: a seed whose route beats the boss
+        game = self.play(5, "new_beginnings")      # T11b: a seed whose route beats the boss (Extended items: was 7)
         self.assertIn(b"1/3 endings", game.raw)
 
     def test_die_once(self):

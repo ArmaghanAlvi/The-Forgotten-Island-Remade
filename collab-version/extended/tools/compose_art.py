@@ -1,6 +1,6 @@
 """Composer for the scene art in art/scenes.py (T3; hospital scene added in T9).
 
-How to use (from inside collab-version/, with python3.12):
+How to use (from inside collab-version/extended/, with python3.12):
     python3.12 tools/compose_art.py            # same as --check
     python3.12 tools/compose_art.py --check    # compose every scene and compare it with art/scenes.py
     python3.12 tools/compose_art.py --write    # rewrite the scene data in art/scenes.py
@@ -21,7 +21,7 @@ import textwrap
 from pathlib import Path
 
 W, H = 72, 22
-GAME_DIR = Path(__file__).resolve().parent.parent      # collab-version/
+GAME_DIR = Path(__file__).resolve().parent.parent      # collab-version/extended/
 OUT = GAME_DIR / "art" / "scenes.py"
 
 PALETTE = {

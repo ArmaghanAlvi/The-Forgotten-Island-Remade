@@ -12,7 +12,9 @@ from ui.menus import MenuView, button_columns, layout_menu
 from ui.term import Terminal
 from ui.widgets import wrap_text
 
-CRAFT = [r.label for r in mechanics.RECIPES] + [mechanics.CRAFT_BACK]
+# Extended: Craft shows one kind of recipe at a time; this is the longest kind's menu
+CRAFT = max(([r.label for r in mechanics.recipes_of(k)] + [mechanics.CRAFT_BACK]
+             for k in mechanics.CRAFT_KINDS), key=len)
 SIZES = [(120, 34), (140, 40), (160, 45), (200, 60), (300, 80)]
 
 
@@ -100,9 +102,10 @@ class TestLayoutMath(unittest.TestCase):
 
     def test_two_columns_above_four(self):
         lay = Layout(160, 45)
-        g = layout_menu(lay.overlay, lay.art, CRAFT, mechanics.CRAFT_NOTE, "What do you want to craft?")
+        opts = CRAFT if len(CRAFT) % 2 == 0 else CRAFT + ["Extra"]   # no lone last button
+        g = layout_menu(lay.overlay, lay.art, opts, mechanics.CRAFT_NOTE, "What do you want to craft?")
         self.assertEqual(len({r.x for r in g.buttons}), 2)
-        for i in range(0, len(CRAFT), 2):            # each row: same y and height, left then right
+        for i in range(0, len(opts), 2):            # each row: same y and height, left then right
             left, right = g.buttons[i], g.buttons[i + 1]
             self.assertEqual((left.y, left.h), (right.y, right.h))
             self.assertLess(left.right, right.x)

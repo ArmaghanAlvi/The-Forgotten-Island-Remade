@@ -125,6 +125,8 @@ class PlainUI(GameUI):
         self._print(f"Weapon: {snap['weapon']}   Armor: {snap['armor_name']}   "
                     f"Items: {', '.join(snap['items']) or 'none'}")
         self._print(f"Materials: {materials}")
+        if snap.get("perks"):                 # Extended: no Perks line until the first perk
+            self._print(f"Perks: {', '.join(snap['perks'])}")
         self._print("-" * 60)
 
     # ---- lifecycle ---------------------------------------------------------------------
@@ -252,8 +254,10 @@ class PlainUI(GameUI):
                         f"Block {fmt(st['block'])}   Heal {fmt(st['heal'])}   "
                         f"Focus +{fmt(st['focus'])}   Armor {fmt(st['armor'])}{tag}")
 
-    def combat_choose(self, can_run: bool) -> str:
+    def combat_choose(self, can_run: bool, can_block: bool = True) -> str:
         disabled = {} if can_run else {"Run": "You can't run from this fight"}
+        if not can_block:
+            disabled["Block"] = "Reckless: you never block"
         self._print("What do you want to do?")
         self._print_options(COMBAT_OPTIONS, disabled)
         return self._ask(COMBAT_OPTIONS, disabled).lower()
@@ -377,9 +381,10 @@ class ScriptedUI(PlainUI):
         self._print(title)
         return self._pick("menu", title, options, disabled)
 
-    def combat_choose(self, can_run):
+    def combat_choose(self, can_run, can_block=True):
         options = COMBAT_OPTIONS if can_run else COMBAT_OPTIONS[:4]
-        return self._pick("combat", "What do you want to do?", options, None).lower()
+        disabled = None if can_block else {"Block": "Reckless: you never block"}
+        return self._pick("combat", "What do you want to do?", options, disabled).lower()
 
     def hunt(self, kind, animal, delay, window, sanity_miss=False):
         for line in mechanics.hunt_intro(kind, animal):

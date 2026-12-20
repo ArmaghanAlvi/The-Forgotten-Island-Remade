@@ -16,8 +16,13 @@ from __future__ import annotations
 
 import random
 
-from game import mechanics
-from game.mechanics import actions, glitch_line, knockout_time, story_time
+from game import mechanics, perks
+from game.mechanics import (actions, glitch_line, knockout_time, pass_time, story_time,
+                            torches)
+from game.state import MINDFUL, TimeUp, _fresh_materials
+
+
+CUT_VINES = 4      # Extended: cut in the bushes while hiding from the tribe (Event 5a)
 
 
 def tell(ui, state):
@@ -148,8 +153,9 @@ def start_story(ui, state) -> str:
         choice = ui.choose("Where do you want to go?", ["Beach", "Forest"])
         if choice == "Beach":
             s("You decide to stay on the beach for a little longer.", 2)
-            actions(ui, state)
-            story_time(state)
+            extra = {WALK: walk_the_beach} if state.minutes >= WALK_FROM else None
+            if actions(ui, state, extra=extra) != WALK:
+                story_time(state)            # a walk takes its own hour instead
             s("You wonder if you should begin exploring.", 2)
         else:
             state.setting = "forest"
@@ -248,11 +254,12 @@ def branch1(ui, state) -> str:
         return "death"
 
     state.inventory = ("Stone Knife",)
+    state.materials = _fresh_materials()     # Extended: they took your materials too
     s("However, they seem to have missed the small stone knife you made", 3)
     s("You use your knife to cut yourself free, and you run towards the village entrance.", 3)
     s("On the way, you grab a leather tunic and a bone spear", 3)
     state.weapon = "Bone Spear"
-    state.weapon_dmg = 3
+    state.weapon_dmg = 6                 # Extended: as strong as a crafted Bone Spear
     state.armor_name = "Leather Tunic"
     state.armor = 1
 
@@ -290,6 +297,10 @@ def branch1(ui, state) -> str:
     s("You realize that they will soon outrun you, so while they are still far enough away that they can't see you properly, you throw yourself to the right.", 4)
     s("You land in a patch of bushes, and a half a minute later, you hear footsteps thunder past you.", 2.5)
     s("You wait until you can no longer hear their footsteps", 2)
+    s("While you wait, you use your knife to quietly cut some of the vines tangled in the bushes.", 3)
+    state.materials["vines"] += CUT_VINES
+    ui.notice("+" + str(CUT_VINES) + " vines")
+    ui.close_menu()
     ui.dots(3)
     s("Once you can no longer hear your pursuer's footsteps, you keep running on your new path to the right.", 3)
     ui.set_scene("unknown_beach")
@@ -306,7 +317,7 @@ def branch1(ui, state) -> str:
         s("Suddenly, you have an idea.", 3)
         s("You take your stone ax and began chopping down some trees.", 3)
         if state.materials["vines"] >= 4:
-            s("You take your vines and use them to bind the logs together, making a raft.", 3)
+            s("You take the vines you cut earlier and use them to bind the logs together, making a raft.", 3)
             ui.set_scene("ocean")
             s("Just as you begin to push off from the shore, the tribesmen catch up.", 3)
             s("One of them shouts something in a different language, and they rush to shore and begin shooting arrows at you.", 3)
@@ -404,8 +415,10 @@ def branch2(ui, state) -> str:
 
     ui.set_scene("cave")
     s("You look inside the cave, and find odd markings on the wall", 3)
+    if torches(state):
+        s("You hold up your torch, and the markings come into clear view.", 3)
 
-    for i in range(3):
+    for i in range(0 if torches(state) else 3):     # Extended: a torch skips the map
         ui.wait_continue("Inspect more closely")
         s("It seems to be a map of how to get to a grove in the forest.", 3)
         s("You don't quite understand how this could help you.", 3)
@@ -437,7 +450,7 @@ def branch2(ui, state) -> str:
         return "death"
 
     s("Your body dripping with blood, both the beast's and your own, you drop to your knees, exhausted.", 3)
-    s("You pick that wretched watch up from where you dropped it, and you toss it into the volcano.", 3)
+    s("You pick that wretched watch up from where you dropped it, and you hurl it into the volcano.", 3)
     s("The second the watch touches the bubbling lava, it explodes into a blinding flash of light.", 3)
     s("You let out a relieved sigh, and turn around to head back to the village.", 3)
     ui.dots(3)
@@ -465,3 +478,63 @@ def branch2(ui, state) -> str:
 
     ui.dots(5)
     return "new_beginnings"
+
+
+# ---------------------------------------------------------------------------------------
+#                       Extended: the beach secret (the Mindful perk)
+# ---------------------------------------------------------------------------------------
+# Stay on the beach all day. From 8 PM the beach's action menu has a fourth option, "Walk
+# the beach" (one hour each, nothing else). The third walk or later that ends at 11 PM or
+# after plays the passage below, lets the watch run quietly to 11:59 PM, and ends the day
+# with the midnight reset, which unlocks Mindful. Nothing in the game hints at any of it.
+WALK = "Walk the beach"
+WALK_FROM = 14 * 60              # 8:00 PM (minutes since 6:00 AM)
+WALK_MINUTES = 60
+WALKS_NEEDED = 3
+SECRET_FROM = 17 * 60            # 11:00 PM
+SECRET_LAST_MINUTE = 18 * 60 - 1  # 11:59 PM
+DOT_LINE = ". . . . ."
+DOT_MINUTES = 5                  # game minutes per dot line...
+DOT_SECONDS = 1.0                # ...each shown this long
+WALK_TEXT = ("You decide to walk along the beach. The stars sparkle down from above you, "
+             "and their reflections in the ocean sparkle back.")
+SECRET_ENDS = (
+    "What a peculiar shell. You pick it up, and blow, listening to the beautiful sound as\u2014",
+    "You look over the water. A beautiful fish arcs through the air jumping up and splashing back down as you\u2014",
+    "A colorful bird perches on a nearby tree. It sings a mournful tune, softly, while you\u2014",
+)
+
+
+def walk_the_beach(ui, state) -> None:
+    """The "Walk the beach" action: one hour (never doubled). May play the secret."""
+    ui.notice(WALK_TEXT)
+    state.life_beach_walks += 1
+    pass_time(state, WALK_MINUTES)        # may reach midnight: an ordinary reset
+    if state.life_beach_walks >= WALKS_NEEDED and state.minutes >= SECRET_FROM:
+        beach_secret(ui, state)
+
+
+def beach_secret(ui, state) -> None:
+    """"It wouldn't be so bad to stay here forever." Ends the day (TimeUp("midnight"))
+    with Mindful unlocked; game.flow announces it after the reset."""
+    ui.close_menu()
+    ui.clear_story()
+    ui.story("The beach is quite beautiful at night.", 3)
+    ui.story("It wouldn't be so bad to stay here forever.", 3)
+    if state.death_count >= 1:
+        ui.story("It was better than the blood and pain.", 3)
+    if state.death_count >= 3:
+        ui.story("After everything, don't you deserve some rest?", 3)
+    # the watch runs on, quietly (no hunger), to 11:59 PM, and stops there
+    paused = state.clock_paused
+    state.clock_paused = True             # no live clock while the dots play
+    try:
+        while state.minutes < SECRET_LAST_MINUTE:
+            state.set_clock(state.minutes + DOT_MINUTES)
+            ui.timed_line(DOT_LINE, DOT_SECONDS)
+        ui.story("...what is that?", 3)
+        ui.story(random.choice(SECRET_ENDS), 4)
+    finally:
+        state.clock_paused = paused
+    perks.unlock(state, MINDFUL)
+    raise TimeUp("midnight")

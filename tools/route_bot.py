@@ -167,8 +167,11 @@ class Stop(Exception):
 
 
 def is_collab(game_dir):
-    """The collab version defaults to its full-screen terminal UI; the bot reads plain text."""
-    return os.path.basename(os.path.normpath(os.path.abspath(game_dir))) == "collab-version"
+    """The collab versions (collab-version/original and collab-version/extended) default to
+    their full-screen terminal UI; the bot reads plain text."""
+    path = os.path.normpath(os.path.abspath(game_dir))
+    return (os.path.basename(path) == "collab-version"
+            or os.path.basename(os.path.dirname(path)) == "collab-version")
 
 
 class Run:

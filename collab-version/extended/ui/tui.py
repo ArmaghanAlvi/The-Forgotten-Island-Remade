@@ -51,7 +51,9 @@ Step 4 (T10):
   - ending_mode() fades the whole screen to black and back in (MODE_FADE each way);
     start() begins black and fades in.
   - day_reset(end_time, start_time, date_text): the hour-24 restart. A crack spreads
-    over the right half; dark grey and black blotches spread over the frozen picture
+    over the right half; the glass shatters (ui.shatter.SlipLayer: fine cracks run along
+    new shard edges, then the shards slip 1-3 cells apart and stop, ~1.2 s, then
+    SHATTER_HOLD); dark grey and black blotches spread over the frozen picture
     until it is black (T10c, ~4 s at 15 fps, capped cells per frame); a large clock
     steps back hour by hour (hour_steps); then the date if there is one; then black,
     as after death().
@@ -61,8 +63,8 @@ Step 4 (T10):
 Step 5 (T12):
   - the live clock: while an overlay view runs (a view that draws its own box: menus,
     story choices, notices, the hunt and its result, combat), state.advance_minutes(1)
-    is called once per real second (ui.clock(), so the too-small pause doesn't count;
-    whole seconds, the remainder carries over to the next such view). Never during
+    is called once per LIVE_MINUTE real seconds (0.75; ui.clock(), so the too-small
+    pause doesn't count; whole steps, the remainder carries over to the next such view). Never during
     story lines, dots, wait_continue, fades (views with uses_dim), rest, death or
     day_reset, and never with FI_TEST_FAST. When it returns a reason the view ends,
     the screen is cleaned up (no open box, no dims, the fight forgotten, the status box
@@ -88,7 +90,7 @@ from dataclasses import dataclass
 
 from game.state import AUTO_SPEED
 from game.ui_api import GameUI
-from ui import loop
+from ui import loop, shatter
 from ui.layout import Layout, Rect
 from ui.loop import Key, Mouse, Resize, View
 from ui.scene_pane import ScenePane
@@ -100,10 +102,22 @@ DEATH_FADE = 0.8
 DEATH_HOLD = 0.6
 FADE_STEPS = 8
 MODE_FADE = 0.4          # ending_mode() and start(): each half of the fade (T10)
+LIVE_MINUTE = 0.75       # real seconds per in-game minute while the live clock runs (T12)
+MINDFUL_MINUTE = 1.0     # Extended: the same with the Mindful perk
+
+
+def live_minute(state) -> float:
+    """Real seconds per game minute for this state: MINDFUL_MINUTE with the Mindful
+    perk (Extended), else LIVE_MINUTE."""
+    has_perk = getattr(state, "has_perk", None)
+    return MINDFUL_MINUTE if has_perk is not None and has_perk("Mindful") else LIVE_MINUTE
+
 
 # day_reset (T10)
 CRACK_GROW = 1.5         # the crack spreads over this long...
 CRACK_HOLD = 0.5         # ...then stays
+SHATTER_HOLD = 0.25      # after the shatter, before the blotches start
+SCENE_FADE = 0.4         # Extended: set_scene() fades the art out, then in, this long each way
 RESET_FADE = 0.6         # every fade to black in day_reset
 CLOCK_HOLD = 1.0         # on the first and the last time shown
 STEP_FIRST = 0.7         # the first hour step; each next one is STEP_FACTOR times as long
@@ -627,7 +641,13 @@ class SanityBlotches:
         self.max_cover = 0               # the most cells shown at once (for tests)
 
     def interval(self, cfg) -> float:
-        return max(0.5, cfg.every + self.rng.uniform(-cfg.jitter, cfg.jitter))
+        scale = 1.0
+        try:                             # Extended: a torch halves how often bursts come
+            from game.mechanics import blotch_scale
+            scale = blotch_scale(getattr(self.ui, "state", None))
+        except Exception:                # noqa: BLE001 - no torches in this game version
+            pass
+        return max(0.5, scale * (cfg.every + self.rng.uniform(-cfg.jitter, cfg.jitter)))
 
     def allowed(self) -> bool:
         return self.ui._blotches_allowed()
@@ -736,7 +756,7 @@ class TerminalUI(GameUI):
         self._right_layer = None        # day_reset: (term, rect, now) drawn instead of the right half
         self._resets = 0                # day_reset count (seeds the crack)
         self._quiet = 0                 # > 0 during death(), day_reset() and rest(): no blotches (T12)
-        self._clock_carry = 0.0         # the live clock's leftover fraction of a second (T12)
+        self._clock_carry = 0.0         # the live clock's leftover real seconds, under LIVE_MINUTE (T12)
         self.blotches = SanityBlotches(self)
 
     # ---- lifecycle ------------------------------------------------------------
@@ -843,8 +863,8 @@ class TerminalUI(GameUI):
     # ---- the live clock (T12) ------------------------------------------------
 
     def _advance_clock(self, frame: "_Frame", now: float):
-        """One frame of a live view: whole real seconds since the last frame (plus the
-        carried remainder) become state.advance_minutes(1) calls. Returns the first
+        """One frame of a live view: each whole LIVE_MINUTE of real time since the last
+        frame (plus the carried remainder) becomes a state.advance_minutes(1) call. Returns the first
         reason one gives ("midnight" / "starved"), else None."""
         if frame.clock_last is None:
             frame.clock_last = now
@@ -852,11 +872,12 @@ class TerminalUI(GameUI):
         self._clock_carry += max(0.0, now - frame.clock_last)
         frame.clock_last = now
         advance = getattr(self.state, "advance_minutes", None)
+        step = live_minute(self.state)
         if advance is None:
-            self._clock_carry %= 1.0
+            self._clock_carry %= step
             return None
-        while self._clock_carry >= 1.0:
-            self._clock_carry -= 1.0
+        while self._clock_carry >= step:
+            self._clock_carry -= step
             reason = advance(1)
             if reason:
                 self._clock_carry = 0.0
@@ -974,6 +995,11 @@ class TerminalUI(GameUI):
     def _right(self):
         return self.layout.right if self.layout is not None else None
 
+    def _art(self):
+        """The art's rect (the right half above the status box), or None."""
+        lay = self.layout
+        return lay.art if lay is not None and not lay.too_small else None
+
     def _capture_right(self) -> list:
         """The right half as it is in the buffer now (the last frame drawn), row by row."""
         r, t = self._right(), self.term
@@ -1045,6 +1071,21 @@ class TerminalUI(GameUI):
     # ---- right half -----------------------------------------------------------
 
     def set_scene(self, scene: str) -> None:
+        """Extended: a change of scene fades the art to black and the new scene in
+        (SCENE_FADE each way). Only the art fades: the story and the status box stay as
+        they are. The first scene, the same scene again, and a scene set while the
+        right half is black (after death() / day_reset()) don't fade the art."""
+        old = self.scene_pane.scene
+        fades = (not self._dark and old is not None and scene != old and not self._ending
+                 and self._art() is not None)
+        if fades:
+            self.fade(self._art, 1.0, 0.0, duration=SCENE_FADE)
+            self.scene_pane.set_scene(scene)      # swapped while the art is black
+            self.fade(self._art, 0.0, 1.0, duration=SCENE_FADE)
+            if self._art() is not None:
+                self.term.set_dim(self._art(), 1.0)
+            self._render()
+            return
         self.scene_pane.set_scene(scene)
         if self._dark:
             self._ensure_visible()
@@ -1119,9 +1160,11 @@ class TerminalUI(GameUI):
                                player=(lambda now: hp_row(now=now)) if hp_row else None)
         combat_view.begin(self, enemy, enemy_hp, enemy_max, player_hp, player_max, enemy_info)
 
-    def combat_choose(self, can_run: bool) -> str:
+    def combat_choose(self, can_run: bool, can_block: bool = True) -> str:
         from ui import combat_view
-        return combat_view.choose(self, can_run)
+        if can_block:
+            return combat_view.choose(self, can_run)
+        return combat_view.choose(self, can_run, can_block)
 
     def combat_event(self, who: str, kind: str, amount: float = 0, hp: float | None = None,
                      info: str | None = None) -> None:
@@ -1195,6 +1238,11 @@ class TerminalUI(GameUI):
             if not self._dark:
                 crack = _CrackLayer(self, seed=self._resets)
                 self.wait(CRACK_GROW + CRACK_HOLD, [crack])
+                # 1b. the glass shatters: fine cracks, then the shards slip apart
+                slip = shatter.SlipLayer(self._capture_right(), self._right(), seed=self._resets)
+                self._right_layer = slip
+                self.run(_UntilDone(slip), discard_input=True, fps=BLOTCH_FPS)
+                self.wait(SHATTER_HOLD)
                 # 2. the picture freezes; dark blotches spread over it until it is black
                 blotches = _BlotchLayer(self._capture_right(), self._right(), seed=self._resets)
                 self._right_layer = blotches

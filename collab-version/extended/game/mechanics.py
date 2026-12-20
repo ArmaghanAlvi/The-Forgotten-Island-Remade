@@ -7,12 +7,37 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from game.state import _ESCAPE, TimeUp, hunger_word
+from game import perks
+from game.state import _ESCAPE, RECKLESS, TimeUp
 
 HUNT_WINDOW = (0.25, 0.75)
 
 ACTIONS = ["Rest", "Hunt", "Manage resources"]
 SPEARS = ("Wooden Spear", "Stone Spear", "Bone Spear", "Magic Spear")
+
+# ---- torches (Extended) ---------------------------------------------------------------
+# Each Torch in the inventory counts. 1 or more: only one "Inspect more closely" in the
+# cave, sanity misses half as likely, sanity blotches half as often. 2 or more: +1 focus.
+# 3: the Guardian Beast's focus is +4 (not +5); 4 or more: +3.
+TORCH = "Torch"
+TORCH_FOCUS = 1
+BOSS_TORCH_FOCUS = {3: 4, 4: 3}       # torches -> the boss's focus per stack
+
+
+def torches(state) -> int:
+    inventory = getattr(state, "inventory", ())
+    return inventory.count(TORCH) if isinstance(inventory, (tuple, list)) else 0
+
+
+def boss_focus(state) -> float:
+    """What one focus gives the Guardian Beast: 5, 4 with 3 torches, 3 with 4 or more."""
+    n = min(torches(state), max(BOSS_TORCH_FOCUS))
+    return BOSS_TORCH_FOCUS.get(n, ENEMIES[BOSS].focus)
+
+
+def blotch_scale(state) -> float:
+    """How much longer the wait between sanity blotch bursts is: 2 with a torch."""
+    return 2.0 if state is not None and torches(state) else 1.0
 
 # Shown by the combat view as tooltips (T7). Since T9 these are format templates: fill
 # them with format_combat_help(combat_stats(state)), so the numbers match the fight.
@@ -77,7 +102,9 @@ MISS_TEXT = "You...missed?"
 
 
 def miss_chance(state) -> float:
-    return MISS_CHANCE[state.sanity_level()]
+    """Extended: halved while carrying a torch."""
+    chance = MISS_CHANCE[state.sanity_level()]
+    return chance / 2 if torches(state) else chance
 
 
 def roll_miss(state) -> bool:
@@ -142,19 +169,26 @@ def can_hunt(state) -> bool:
     return state.weapon in SPEARS or "Bow" in state.inventory
 
 
-def actions(ui, state, count: int = 1) -> None:
-    """Between events the player makes `count` actions: rest, hunt or manage resources."""
+def actions(ui, state, count: int = 1, extra=None) -> str | None:
+    """Between events the player makes `count` actions: rest, hunt or manage resources.
+    Extended: `extra` adds options after those three, {label: handler(ui, state)}
+    (the beach's "Walk the beach"). Returns the last choice."""
+    choice = None
     for i in range(count):
         disabled = {} if can_hunt(state) else {"Hunt": "You need a spear or a bow"}
         message = f"Action {i + 1} of {count}" if count > 1 else None
-        choice = ui.menu("What do you want to do?", list(ACTIONS), disabled, message)
-        if choice == "Rest":
+        options = list(ACTIONS) + list(extra or {})
+        choice = ui.menu("What do you want to do?", options, disabled, message)
+        if extra and choice in extra:
+            extra[choice](ui, state)
+        elif choice == "Rest":
             rest(ui, state)
         elif choice == "Hunt":
             hunt(ui, state)
         else:
             manage_resources(ui, state)
     ui.close_menu()
+    return choice
 
 
 def rest_message(healed: float) -> str:
@@ -168,6 +202,8 @@ def rest(ui, state) -> None:
     ui.rest(healed)
     state.hp += healed
     state.change_sanity(1)
+    perks.on_rest(state)
+    perks.announce(ui, state)
     pass_time(state, REST_MINUTES)
 
 
@@ -175,6 +211,28 @@ def rest(ui, state) -> None:
 HUNT_FOOD = {"rabbit": 2, "duck": 3, "deer": 4, "boar": 5}   # hunger each one takes off
 FISH_FOOD = (1, 3)           # a fish: random, inclusive
 TURTLE_FOOD = 3              # plus 2-4 turtle shell shards
+# Extended: hide and bone. Each animal that has them gives 2-3 hide 50% of the time and
+# 1-2 bone 50% of the time (two separate rolls), when hunted or beaten in a fight.
+HIDE_DROP = (2, 3)
+BONE_DROP = (1, 2)
+HUNT_PARTS = {"deer": ("hide", "bone"), "rabbit": ("hide", "bone"), "boar": ("hide", "bone"),
+              "duck": ("bone",)}
+FIGHT_PARTS = {"fox": ("hide", "bone"), "wolf": ("hide", "bone"), "cougar": ("hide", "bone"),
+               "bear": ("hide", "bone"), "beast": ("hide", "bone"),
+               "armored beast": ("hide", "bone")}
+
+
+def animal_parts(state, parts) -> list[str]:
+    """Roll the hide and bone drops for an animal with these `parts`; add them to the
+    materials and return what was got, e.g. ["3 hide", "1 bone"]."""
+    got = []
+    for part, (lo, hi) in (("hide", HIDE_DROP), ("bone", BONE_DROP)):
+        if part in parts and random.randint(1, 2) == 1:
+            n = random.randint(lo, hi)
+            state.materials[part] += n
+            got.append(f"{n} {part}")
+    return got
+FISH_ROLLS = 6               # Extended: fishing gives a fish on 1-6 of a 1-10 roll (60/40)
 
 
 def hunt_intro(kind: str, animal: str) -> list[str]:
@@ -202,8 +260,8 @@ def hunt(ui, state) -> None:
         animal = animals[random.randint(0, 3)]
     else:
         kind = "fish"
-        animals = ("fish", "turtle")
-        animal = animals[random.randint(0, 1)]
+        # Extended: a fish 60% of the time, a turtle 40% (rolls 1-6 of 10 are a fish)
+        animal = "fish" if random.randint(1, 10) <= FISH_ROLLS else "turtle"
 
     # The delay before the player needs to react
     delay = random.randint(1, 10)
@@ -220,18 +278,24 @@ def hunt(ui, state) -> None:
                  "The " + animal + " got away."]
     else:
         lines = ["You hit the " + animal + "!", "You ate the " + animal + " and eased your hunger."]
-        # Eating lowers hunger (never below 0): the HP cap goes up, but it doesn't heal.
+        # Eating lowers hunger (never below 0). If that raises the HP cap, the HP hunger
+        # took away comes back (state.eat).
         # rabbit -2, duck -3, deer -4, boar -5, fish -1 to -3, turtle -3 (+2-4 shards)
         if animal in HUNT_FOOD:
-            state.eat(HUNT_FOOD[animal])
+            healed = state.eat(HUNT_FOOD[animal])
         elif animal == "fish":
-            state.eat(random.randint(FISH_FOOD[0], FISH_FOOD[1]))
+            healed = state.eat(random.randint(FISH_FOOD[0], FISH_FOOD[1]))
         else:
             r = random.randint(2, 4)
             lines.append("You also found " + str(r) + " turtleshell shards.")
-            state.eat(TURTLE_FOOD)
+            healed = state.eat(TURTLE_FOOD)
             state.materials["turtle_shell"] += r
-        lines.append("You are: " + hunger_word(state.hunger))
+        got = animal_parts(state, HUNT_PARTS.get(animal, ()))
+        if got:
+            lines.append("You also got " + " and ".join(got) + ".")
+        lines.append("You are: " + state.hunger_word())
+        if healed:
+            lines.append("You regained " + fmt(healed) + " hp!")
 
     ui.hunt_result("\n".join(lines))
 
@@ -249,7 +313,7 @@ class Recipe:
     label: str           # menu option
     name: str            # item name
     cost: dict           # material -> amount
-    kind: str            # "weapon" | "armor" | "item"
+    kind: str            # "weapon" | "armor" | "item" | "shield" (Extended)
     value: float = 0     # weapon damage or armor points
     better_if: float = 0  # "You already have a better ..." / "better armor" when the current
                           # value is above this; equal to `value` for weapons and armor alike
@@ -261,6 +325,8 @@ RECIPES = [
            "You crafted a Wooden Spear!\n-4 sticks"),
     Recipe("Stone Spear: 3 sticks, 3 stone", "Stone Spear", {"sticks": 3, "stone": 3}, "weapon", 4, 4,
            "You crafted a Stone Spear!\n-3 stick\n-3 stone"),
+    Recipe("Bone Spear: 2 sticks, 2 bone", "Bone Spear", {"sticks": 2, "bone": 2}, "weapon", 6, 6,
+           "You crafted a Bone Spear!\n-2 sticks\n-2 bone"),
     Recipe("Stone Dagger (Weapon): 1 stick, 1 stone", "Stone Dagger", {"sticks": 1, "stone": 1}, "weapon", 1, 1,
            "You crafted a Stone Dagger!\n-1 stick\n-1 stone"),
     Recipe("Stone Knife (Tool): 1 stick, 1 stone", "Stone Knife", {"sticks": 1, "stone": 1}, "item",
@@ -269,22 +335,37 @@ RECIPES = [
            message="You crafted a stone ax!\n-2 sticks\n-2 stone"),
     Recipe("Bow: 2 sticks, 2 vines", "Bow", {"sticks": 2, "vines": 2}, "item",
            message="You crafted a bow!\n-2 stick\n-2 vines"),
-    Recipe("Shell Armor: 8 turtleshell shards", "Shell Armor", {"turtle_shell": 8}, "armor", 1, 1,
-           "You crafted a Shell Armor!\n-8 turtleshell shards"),
+    Recipe("Wooden Shield: 5 sticks", "Wooden Shield", {"sticks": 5}, "shield",
+           message="You crafted a Wooden Shield!\n-5 sticks"),
+    Recipe("Torch: 1 stick, 1 hide", TORCH, {"sticks": 1, "hide": 1}, "item",
+           message="You crafted a torch!\n-1 stick\n-1 hide"),
+    Recipe("Shell Armor: 6 turtleshell shards", "Shell Armor", {"turtle_shell": 6}, "armor", 1, 1,
+           "You crafted a Shell Armor!\n-6 turtleshell shards"),   # Extended: was 8
+    Recipe("Hide Armor: 6 hide", "Hide Armor", {"hide": 6}, "armor", 3, 3,
+           "You crafted a Hide Armor!\n-6 hide"),
 ]
 CRAFT_BACK = "Back"
 CRAFT_NOTE = "Note: You never know when a tool could come in handy..."
 
 
 def _no_need_to_craft(state) -> bool:
-    return (state.weapon_dmg >= 4 and state.armor >= 2 and "Stone Knife" in state.inventory
-            and "Stone Ax" in state.inventory and "Bow" in state.inventory)
+    # Extended: the new recipes raise the bar (Bone Spear 6, Hide Armor 3, a shield, and
+    # up to 4 torches still help)
+    return (state.weapon_dmg >= 6 and state.armor >= 3 and "Stone Knife" in state.inventory
+            and "Stone Ax" in state.inventory and "Bow" in state.inventory
+            and _has_shield(state) and torches(state) >= max(BOSS_TORCH_FOCUS))
+
+
+def _has_shield(state) -> bool:
+    return "Shield" in state.inventory or "Wooden Shield" in state.inventory
 
 
 def _has_craft_materials(state) -> bool:
     m = state.materials
     return ((m["sticks"] > 0 and m["stone"] > 0) or m["turtle_shell"] > 0 or m["sticks"] >= 4
-            or (m["sticks"] >= 2 and m["vines"] >= 2))
+            or (m["sticks"] >= 2 and m["vines"] >= 2)
+            or (m["sticks"] > 0 and m["hide"] > 0) or (m["sticks"] >= 2 and m["bone"] >= 2)
+            or m["hide"] >= 6)
 
 
 def craft_disabled_reason(state, recipe: Recipe) -> str | None:
@@ -294,6 +375,10 @@ def craft_disabled_reason(state, recipe: Recipe) -> str | None:
         return "You already have a better weapon"
     if recipe.kind == "armor" and state.armor > recipe.better_if:
         return "You already have better armor"
+    if recipe.kind == "shield" and "Shield" in state.inventory:
+        return "You already have a better shield"
+    if recipe.kind == "shield" and recipe.name in state.inventory:
+        return "You already have a shield"
     return None
 
 
@@ -308,6 +393,40 @@ def _craft(state, recipe: Recipe) -> None:
         state.inventory += (recipe.name,)
     for k, v in recipe.cost.items():
         state.materials[k] -= v
+    if recipe.kind == "armor":
+        perks.on_armor(state, recipe.name)
+
+
+# Extended: with the new recipes the list no longer fits the smallest window, so Craft
+# first asks for a kind of item, then shows that kind's recipes.
+CRAFT_KINDS = {"Weapons": ("weapon",), "Armor and shields": ("armor", "shield"),
+               "Tools": ("item",)}
+CRAFT_KIND_PROMPT = "What kind of item do you want to craft?"
+CRAFT_KIND_NONE = "You can't craft any of these right now."
+
+
+def recipes_of(kind: str) -> list[Recipe]:
+    return [r for r in RECIPES if r.kind in CRAFT_KINDS[kind]]
+
+
+def choose_recipe(ui, state) -> Recipe | None:
+    """The kind menu, then that kind's recipes. None when the player goes back."""
+    while True:
+        kind_disabled = {k: CRAFT_KIND_NONE for k in CRAFT_KINDS
+                         if all(craft_disabled_reason(state, r) for r in recipes_of(k))}
+        kind = ui.menu(CRAFT_KIND_PROMPT, list(CRAFT_KINDS) + [CRAFT_BACK], kind_disabled, CRAFT_NOTE)
+        if kind == CRAFT_BACK:
+            return None
+        recipes = recipes_of(kind)
+        craft_disabled = {}
+        for recipe in recipes:
+            reason = craft_disabled_reason(state, recipe)
+            if reason:
+                craft_disabled[recipe.label] = reason
+        options = [r.label for r in recipes] + [CRAFT_BACK]
+        craft = ui.menu("What do you want to craft?", options, craft_disabled, CRAFT_NOTE)
+        if craft != CRAFT_BACK:
+            return next(r for r in recipes if r.label == craft)
 
 
 def manage_resources(ui, state) -> None:
@@ -335,18 +454,11 @@ def manage_resources(ui, state) -> None:
                 break
 
             # Craft
-            craft_disabled = {}
-            for recipe in RECIPES:
-                reason = craft_disabled_reason(state, recipe)
-                if reason:
-                    craft_disabled[recipe.label] = reason
-            options = [r.label for r in RECIPES] + [CRAFT_BACK]
-            craft = ui.menu("What do you want to craft?", options, craft_disabled, CRAFT_NOTE)
-            if craft == CRAFT_BACK:
+            recipe = choose_recipe(ui, state)
+            if recipe is None:
                 continue
-            recipe = next(r for r in RECIPES if r.label == craft)
             _craft(state, recipe)
-            ui.notice(recipe.message)
+            ui.notice(perks.with_news(state, recipe.message))
             break
 
 
@@ -426,9 +538,12 @@ def temperament_weights(temperament: str) -> dict[str, float]:
     return {a: FAVORED_WEIGHT if a == favored else OTHER_WEIGHT for a in ENEMY_ACTIONS}
 
 
-def focus_cap(name: str) -> float | None:
-    """The most stacked focus an enemy can have: 3 stacks (+15) for the boss, else no cap."""
-    return BOSS_FOCUS_STACKS * ENEMIES[name].focus if name == BOSS else None
+def focus_cap(name: str, amount: float | None = None) -> float | None:
+    """The most stacked focus an enemy can have: 3 stacks (+15) for the boss, else no cap.
+    Extended: `amount` is the boss's focus per stack when torches lower it."""
+    if name != BOSS:
+        return None
+    return BOSS_FOCUS_STACKS * (ENEMIES[name].focus if amount is None else amount)
 
 
 class Streak:
@@ -477,18 +592,22 @@ def enemy_hit(name: str, attack: float, e_focus: float) -> float:
     return min(raw, BOSS_MAX_HIT) if name == BOSS else raw
 
 
-def focus_after(name: str, temperament: str, e_focus: float) -> float:
+def focus_after(name: str, temperament: str, e_focus: float,
+                amount: float | None = None) -> float:
     """The enemy's focus after it focuses: the boss stacks up to 3 times; Aggressive,
-    Defensive and Serene enemies replace the old focus; Strong Willed and Erratic stack."""
-    amount = ENEMIES[name].focus
+    Defensive and Serene enemies replace the old focus; Strong Willed and Erratic stack.
+    Extended: `amount` replaces the enemy's own focus (the boss, with torches)."""
+    if amount is None:
+        amount = ENEMIES[name].focus
     if name == BOSS:
-        return min(e_focus + amount, focus_cap(name))
+        return min(e_focus + amount, focus_cap(name, amount))
     if temperament in NO_FOCUS_STACKING:
         return amount
     return e_focus + amount
 
 
-def enemy_can(name: str, action: str, e_hp: float, e_max: float, e_focus: float = 0) -> bool:
+def enemy_can(name: str, action: str, e_hp: float, e_max: float, e_focus: float = 0,
+              focus_amount: float | None = None) -> bool:
     """Can this enemy use this action now? No block, heal or focus for the enemies that
     can't, no heal at full HP, and no focus once the boss's focus is at its cap."""
     if action == "block":
@@ -496,18 +615,18 @@ def enemy_can(name: str, action: str, e_hp: float, e_max: float, e_focus: float 
     if action == "heal":
         return name not in CANT_HEAL and e_hp < e_max
     if action == "focus":
-        cap = focus_cap(name)
+        cap = focus_cap(name, focus_amount)
         return name not in CANT_FOCUS and (cap is None or e_focus < cap)
     return True
 
 
 def enemy_weights(name: str, temperament: str, e_hp: float, e_max: float,
-                  e_focus: float = 0) -> dict[str, float]:
+                  e_focus: float = 0, focus_amount: float | None = None) -> dict[str, float]:
     """This turn's weights: the temperament's, minus the actions the enemy can't use now,
     whose weight is spread equally over the rest (so the favored action, while usable,
     keeps the highest weight)."""
     base = temperament_weights(temperament)
-    usable = [a for a in ENEMY_ACTIONS if enemy_can(name, a, e_hp, e_max, e_focus)]
+    usable = [a for a in ENEMY_ACTIONS if enemy_can(name, a, e_hp, e_max, e_focus, focus_amount)]
     dropped = sum(w for a, w in base.items() if a not in usable)
     return {a: base[a] + dropped / len(usable) for a in usable}
 
@@ -553,6 +672,7 @@ def combat(ui, state) -> str:
 # ---- the player's combat numbers (T9) ---------------------------------------------------
 BASE_BLOCK = 2
 SHIELD_BLOCK = 3          # extra block with a Shield
+WOODEN_SHIELD_BLOCK = 1   # Extended: extra block with a Wooden Shield (a Shield wins)
 BASE_HEAL = 2
 TUNIC_HEAL = 5            # heal with the Magic Tunic
 BASE_FOCUS = 2
@@ -569,9 +689,12 @@ def combat_stats(state) -> dict:
     Never changes the state."""
     attack = float(state.weapon_dmg) if state.weapon is not None else NO_WEAPON_ATTACK
     has_shield = "Shield" in state.inventory
-    block = BASE_BLOCK + (SHIELD_BLOCK if has_shield else 0)
+    wooden = not has_shield and "Wooden Shield" in state.inventory
+    block = BASE_BLOCK + (SHIELD_BLOCK if has_shield else WOODEN_SHIELD_BLOCK if wooden else 0)
     heal = TUNIC_HEAL if state.armor_name == "Magic Tunic" else BASE_HEAL
     focus = BASE_FOCUS + (SPEAR_FOCUS if state.weapon == "Magic Spear" else 0)
+    if torches(state) >= 2:
+        focus += TORCH_FOCUS              # Extended: 2 or more torches
     armor = float(state.armor)
 
     if state.weapon is None:
@@ -588,6 +711,14 @@ def combat_stats(state) -> dict:
         gear.append({"slot": "Armor", "name": state.armor_name, "effect": effect})
     if has_shield:
         gear.append({"slot": "Shield", "name": "Shield", "effect": "+" + fmt(SHIELD_BLOCK) + " block"})
+    elif wooden:
+        gear.append({"slot": "Shield", "name": "Wooden Shield",
+                     "effect": "+" + fmt(WOODEN_SHIELD_BLOCK) + " block"})
+
+    # Extended: perks (after the gear lines, which keep the gear's own numbers)
+    attack += state.attack_bonus() + state.rage
+    armor += state.armor_bonus()
+    heal += state.heal_bonus()
 
     penalty = "Starving" if state.starving() else None
     if penalty:
@@ -615,10 +746,24 @@ def enemy_info(name: str, temperament: str) -> dict:
             "block": float(ENEMY_BLOCK), "boss": name == BOSS}
 
 
+RECKLESS_NO_BLOCK = "Reckless: you never block"
+
+
 def fight(ui, state, name: str) -> str:
     """Returns "win" | "fled" | "lose". A loss adds 1 to state.death_count.
-    Running may raise TimeUp (the time and hunger it costs can end the day)."""
+    Running may raise TimeUp (the time and hunger it costs can end the day).
+    Extended: counts the fight for the perks, and checks them however it ends."""
+    state.life_combats += 1
+    state.rage = 0
+    try:
+        return _fight(ui, state, name)
+    finally:
+        perks.on_fight_over(state)
+
+
+def _fight(ui, state, name: str) -> str:
     enemy = ENEMIES[name]
+    reckless = state.has_perk(RECKLESS)
     if state.weapon is None:
         state.weapon_dmg = NO_WEAPON_ATTACK
     boss = name == BOSS
@@ -631,6 +776,7 @@ def fight(ui, state, name: str) -> str:
     e_armor = enemy.armor
     e_block = enemy.block
     e_focus = 0
+    e_focus_amount = boss_focus(state) if boss else None    # Extended: torches
     temperament = boss_temperament(e_hp, e_max) if boss else random.choice(TEMPERAMENTS)
     streak = Streak()
     # the value each action's next use would have, as last told to the UI
@@ -661,7 +807,10 @@ def fight(ui, state, name: str) -> str:
                 ui.combat_event("player", "block_off")
             block = 0
 
-            choice = ui.combat_choose(name not in CANT_RUN)
+            if reckless:
+                choice = ui.combat_choose(name not in CANT_RUN, can_block=False)
+            else:
+                choice = ui.combat_choose(name not in CANT_RUN)
             stats = combat_stats(state)      # read every turn: hunger can change mid-fight
 
             if choice == "attack":
@@ -692,6 +841,8 @@ def fight(ui, state, name: str) -> str:
                 if focus:
                     focus = 0
                     ui.combat_event("player", "focus_off")
+                if reckless:
+                    state.rage += 1              # Reckless: +1 attack for the rest of the fight
 
                 if e_hp <= 0:
                     _win(ui, state, name)
@@ -706,9 +857,14 @@ def fight(ui, state, name: str) -> str:
                 print_heal = state.hp - before      # the HP actually healed (T9)
                 ui.log(f"You take a moment to catch your breath. You recovered {fmt(print_heal)} hp and have {fmt(state.hp)}/{cap} hp.")
                 ui.combat_event("player", "heal", state.hp - before, state.hp)
+                perks.on_heal(state)
                 break
 
             elif choice == "block":
+                if reckless:
+                    ui.log(RECKLESS_NO_BLOCK)
+                    continue
+                state.life_blocked = True
                 block += stats["block"]
                 ui.log("You prepare to defend.")
                 ui.combat_event("player", "block_on", block)
@@ -725,8 +881,10 @@ def fight(ui, state, name: str) -> str:
                 if name in CANT_RUN or r_run == 1:
                     ui.log("You couldn't get away!")
                     continue
-                ui.combat_end("fled", "You turn around and run until you can't hear anything following you.\n"
-                                      f"You look around and can no longer see the {name}. You got away safely.")
+                perks.on_fight_over(state)
+                ui.combat_end("fled", perks.with_news(
+                    state, "You turn around and run until you can't hear anything following you.\n"
+                           f"You look around and can no longer see the {name}. You got away safely."))
                 run_away_time(state)         # +1 hunger, +30 min (+60 Starving): may end the day
                 return "fled"
 
@@ -736,13 +894,21 @@ def fight(ui, state, name: str) -> str:
             ui.combat_event("enemy", "block_off")
         e_block = 0
 
-        e_choice = roll_enemy_action(enemy_weights(name, temperament, e_hp, e_max, e_focus))
+        e_choice = roll_enemy_action(enemy_weights(name, temperament, e_hp, e_max, e_focus,
+                                                 e_focus_amount))
 
         streak.record(e_choice)
         value = (enemy_action_value(name, temperament, e_choice, streak.run)
                  if e_choice != "focus" else 0)
 
-        if e_choice == "attack":
+        if e_choice == "attack" and reckless and random.random() < perks.RECKLESS_DODGE:
+            ui.log(f"The {name} attacked you, but you dodged!")
+            ui.combat_event("player", "miss", 0, state.hp)
+            if e_focus:
+                e_focus = 0
+                ui.combat_event("enemy", "focus_off")
+
+        elif e_choice == "attack":
             armor = combat_stats(state)["armor"]
             cap = state.hp_cap()
             atk = enemy_hit(name, value, e_focus)
@@ -788,7 +954,7 @@ def fight(ui, state, name: str) -> str:
 
         else:
             before = e_focus
-            e_focus = focus_after(name, temperament, e_focus)
+            e_focus = focus_after(name, temperament, e_focus, e_focus_amount)
             gained = e_focus if name != BOSS and temperament in NO_FOCUS_STACKING else e_focus - before
             ui.log(f"The {name} focused its senses and gained +{fmt(gained)} attack for one turn.")
             ui.combat_event("enemy", "focus_on", e_focus)     # the total stacked focus
@@ -802,6 +968,7 @@ def fight(ui, state, name: str) -> str:
 
 
 def _win(ui, state, name: str) -> None:
+    perks.on_fight_won(state, name)       # before any drop: was it won unarmed?
     message = f"You defeated the {name}!"
     # There is a 50% chance for an enemy with drops to actually drop their loot
     drop = random.randint(1, 2)
@@ -827,4 +994,8 @@ def _win(ui, state, name: str) -> None:
             state.armor = 4
     if item:
         message += f"\nYou search the {name}'s dead body and find a {item}."
-    ui.combat_end("win", message)
+    got = animal_parts(state, FIGHT_PARTS.get(name, ()))      # Extended: hide and bone
+    if got:
+        message += f"\nYou take " + " and ".join(got) + f" from the {name}."
+    perks.on_fight_over(state)
+    ui.combat_end("win", perks.with_news(state, message))

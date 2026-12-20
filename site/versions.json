@@ -19,9 +19,9 @@
     {
       "id": "directed",
       "label": "Directed",
-      "description": "The Repaired version remade with Claude Code, with the author making the decisions. The ideas came from both the author and Claude: much of the code's structure was proposed by Claude and accepted by the author. It plays in a split screen, with the story on the left and scene art, menus and fights on the right.",
+      "description": "The Repaired version remade with Claude Code, with the author making the decisions. The ideas came from both the author and Claude: much of the code's structure was proposed by Claude and accepted by the author. It plays in a split screen, with the story on the left and scene art, menus and fights on the right. Original is the remake as it was first finished; Extended carries on from it with the author's changes after playing it.",
       "facts": ["Time", "Author's messages (claude.ai chat)", "Lines changed vs Repaired (game code)"],
-      "versions": ["collab"]
+      "versions": ["collab", "collab-extended"]
     },
     {
       "id": "autonomous",
@@ -74,8 +74,9 @@
     },
     {
       "id": "collab",
-      "label": "Directed",
-      "folder": "collab-version",
+      "label": "Original",
+      "fullLabel": "Directed (Original)",
+      "folder": "collab-version/original",
       "entry": "main.py",
       "status": "ready",
       "summary": "A split-screen remake of the original: mouse menus, scene art, animated combat and hunting, plus a live clock, hunger, sanity and smarter enemies.",
@@ -103,6 +104,27 @@
         "A fully prepared player who blocks is never killed by the Guardian Beast in one hit",
         "New hunting food values; hunger going down and sanity going up flash green",
         "Game code split into game/ and ui/ packages around a GameState, with 586 tests and a plain UI (FI_UI=plain)"
+      ]
+    },
+    {
+      "id": "collab-extended",
+      "label": "Extended",
+      "fullLabel": "Directed (Extended)",
+      "folder": "collab-version/extended",
+      "entry": "main.py",
+      "status": "ready",
+      "summary": "Directed's Original, carried on after the author played it through. Everything in Original is here too; the changes below were added on top.",
+      "download": null,
+      "labor": {"Builds on": "Directed (Original)"},
+      "prompt": null,
+      "changes": [
+        "Eating enough to move up a hunger level gives back the HP that hunger had taken away",
+        "A change of scene fades the art to black and the new scene in; the status box stays",
+        "The enemy's HP bar drains toward the right, the player's toward the left",
+        "After the Guardian Beast, you now hurl the watch into the volcano",
+        "Ending titles are centered word by word, like the title screen",
+        "Fishing gives a fish 60% of the time and a turtle 40% (was 50/50)",
+        "Shell Armor costs 6 turtleshell shards (was 8)"
       ]
     },
     {
