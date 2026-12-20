@@ -18,7 +18,7 @@ status box has no Perks row.
   Healthy              in one life, heal 15 times in fights and rest at least once
                        -> +2 combat heal
   Mindful              the beach secret (game.story.walk_the_beach): stay on the beach
-                       all day, walk it 3 times and still be there after 11 PM
+                       all day and walk it at 11 PM or later
                        -> the live clock slows to 1 game minute per real second
 
 The numbers live in game.state (PERK_ORDER, MARTIAL_ATTACK, ...); the effects are in

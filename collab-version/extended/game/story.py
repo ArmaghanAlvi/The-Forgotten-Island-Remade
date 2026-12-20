@@ -70,21 +70,28 @@ def restart_text(ui, state) -> None:
     s = tell(ui, state)
     if state.death_count == 1 and state.ending_count == 0:
         s("Your eyes fly open and you get up with a startled cry.", 2)
-        s("You rip off your shirt and feel for your wounds.", 2)
-        s("They're gone. Vanished. Simply not there. It makes no sense.", 3)
-        s("You should be dead. You \x1B[3mremember\x1B[0m dying.", 3)
-        s("And yet there isn't even a scar.", 3)
+        if state.last_end == "starved":
+            # Extended: the first death was by hunger
+            s("You clutch your stomach, feeling a phantom pain.", 2)
+            s("And yet the pangs have subsided.", 3)
+            s("You should be dead. You \x1B[3mremember\x1B[0m dying.", 3)
+        else:
+            s("You rip off your shirt and feel for your wounds.", 2)
+            s("They're gone. Vanished. Simply not there. It makes no sense.", 3)
+            s("You should be dead. You \x1B[3mremember\x1B[0m dying.", 3)
+            s("And yet there isn't even a scar.", 3)
         s("You check your watch to see what time it is.", 3.5)
         s("What you see in the small box that tells the date makes your heart stop.", 4)
         s("It reads 3/14/22.", 4)
     elif state.restarts == 1 and state.ending_count == 0:
-        s("You wake up laying on sand.", 2)
-        s("You weren't here seconds ago.", 2)
-        s("Your eyes widen as you realize that seconds ago, you were at a completely different location.", 2.5)
-        s("You get up and look around. This is where you woke up yesterday.", 2.5)
-        s("But when you check your watch, you realize that you didn't wake up on this beach yesterday.", 2.5)
-        s("You woke up here today. Your heart skips a beat as you look at your watch.", 4)
-        s("The small box on your watch reads 3/14/22.", 4)
+        # Extended: the first midnight reset
+        s("You stare blankly into the sky.", 2)
+        s("...blue? Was it day time?", 2)
+        s("You sit up slowly...is this the beach?", 2.5)
+        s("You rub your eyes. You must be going crazy. Just moments ago you were\u2014", 3)
+        s("You catch sight of the watch while lowering your hands.", 3)
+        s("What you see in the small box that tells the date makes your heart stop.", 4)
+        s("It reads 3/14/22.", 4)
     else:
         r_string = random.randint(1, 3)
         if r_string == 1:
@@ -484,17 +491,16 @@ def branch2(ui, state) -> str:
 #                       Extended: the beach secret (the Mindful perk)
 # ---------------------------------------------------------------------------------------
 # Stay on the beach all day. From 8 PM the beach's action menu has a fourth option, "Walk
-# the beach" (one hour each, nothing else). The third walk or later that ends at 11 PM or
-# after plays the passage below, lets the watch run quietly to 11:59 PM, and ends the day
-# with the midnight reset, which unlocks Mindful. Nothing in the game hints at any of it.
+# the beach": a story line and one hour, like a rest without the heal. A walk chosen at
+# 11 PM or later plays the passage below instead (no time passes while it shows), lets the
+# watch run to 11:59 PM, and ends the day with the midnight reset, which unlocks Mindful.
+# Nothing in the game hints at any of it.
 WALK = "Walk the beach"
 WALK_FROM = 14 * 60              # 8:00 PM (minutes since 6:00 AM)
 WALK_MINUTES = 60
-WALKS_NEEDED = 3
 SECRET_FROM = 17 * 60            # 11:00 PM
 SECRET_LAST_MINUTE = 18 * 60 - 1  # 11:59 PM
-DOT_LINE = ". . . . ."
-DOT_MINUTES = 5                  # game minutes per dot line...
+DOT_MINUTES = 5                  # game minutes per "." line (ui.dots)...
 DOT_SECONDS = 1.0                # ...each shown this long
 WALK_TEXT = ("You decide to walk along the beach. The stars sparkle down from above you, "
              "and their reflections in the ocean sparkle back.")
@@ -506,32 +512,34 @@ SECRET_ENDS = (
 
 
 def walk_the_beach(ui, state) -> None:
-    """The "Walk the beach" action: one hour (never doubled). May play the secret."""
-    ui.notice(WALK_TEXT)
-    state.life_beach_walks += 1
-    pass_time(state, WALK_MINUTES)        # may reach midnight: an ordinary reset
-    if state.life_beach_walks >= WALKS_NEEDED and state.minutes >= SECRET_FROM:
+    """The "Walk the beach" action: the walk line in the story pane, the menu away for a
+    rest's pause (ui.walk), then one hour (never doubled). At 11 PM or later, the secret."""
+    if state.minutes >= SECRET_FROM:
         beach_secret(ui, state)
+    ui.log(WALK_TEXT)
+    ui.walk()
+    pass_time(state, WALK_MINUTES)        # may reach midnight: an ordinary reset
 
 
 def beach_secret(ui, state) -> None:
     """"It wouldn't be so bad to stay here forever." Ends the day (TimeUp("midnight"))
-    with Mindful unlocked; game.flow announces it after the reset."""
-    ui.close_menu()
-    ui.clear_story()
-    ui.story("The beach is quite beautiful at night.", 3)
-    ui.story("It wouldn't be so bad to stay here forever.", 3)
-    if state.death_count >= 1:
-        ui.story("It was better than the blood and pain.", 3)
-    if state.death_count >= 3:
-        ui.story("After everything, don't you deserve some rest?", 3)
-    # the watch runs on, quietly (no hunger), to 11:59 PM, and stops there
+    with Mindful unlocked; game.flow announces it after the reset. The clock is frozen
+    while the lines show; only the dots move the watch (with no hunger), to 11:59 PM."""
     paused = state.clock_paused
-    state.clock_paused = True             # no live clock while the dots play
+    state.clock_paused = True
     try:
-        while state.minutes < SECRET_LAST_MINUTE:
-            state.set_clock(state.minutes + DOT_MINUTES)
-            ui.timed_line(DOT_LINE, DOT_SECONDS)
+        ui.close_menu()
+        ui.clear_story()
+        ui.story("The beach is quite beautiful at night.", 3)
+        ui.story("It wouldn't be so bad to stay here forever.", 3)
+        if state.death_count >= 1:
+            ui.story("It was better than the blood and pain.", 3)
+        if state.death_count >= 3:
+            ui.story("After everything, don't you deserve some rest?", 3)
+        count = -(-(SECRET_LAST_MINUTE - state.minutes) // DOT_MINUTES)   # rounded up
+        if count > 0:
+            ui.dots(count, DOT_SECONDS,
+                    each=lambda i: state.set_clock(state.minutes + DOT_MINUTES))
         ui.story("...what is that?", 3)
         ui.story(random.choice(SECRET_ENDS), 4)
     finally:

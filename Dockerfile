@@ -24,6 +24,7 @@ RUN set -eu; \
 RUN useradd --create-home player
 WORKDIR /app
 COPY . /app
+RUN chmod -R a+rX /app
 USER player
 
 EXPOSE 8080

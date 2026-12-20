@@ -228,11 +228,11 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", None)])
         self.assertEqual(state.day, 2)
         self.assertEqual(state.sanity, 17)
-        self.assertIn("You weren't here seconds ago.", ui.output)
+        self.assertIn("...blue? Was it day time?", ui.output)      # Extended: new first-reset text
         # day_reset() comes before the restart text
         names = [c[0] for c in ui.calls]
         self.assertLess(names.index("day_reset"),
-                        ui.calls.index(("story", ("You wake up laying on sand.", 2))))
+                        ui.calls.index(("story", ("You stare blankly into the sky.", 2))))
 
     def test_story_death_then_restart(self):
         # Event 3: running from the tribe kills you

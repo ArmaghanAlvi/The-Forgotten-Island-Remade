@@ -187,7 +187,10 @@ def layout_menu(overlay: Rect, art: Rect | None, options: list[str],
     tips = tooltip_lines(tooltips, tooltip_width(w), MAX_TOOLTIP_LINES)
     tooltip_y = box.y + box.h - 1 - tips
     area_top, area_h = box.y + 1, box.h - 2 - tips   # rows between the top border and the tooltip lines
-    top = area_top + max(0, (area_h - content_h) // 2)
+    # Extended: centered in the whole box (tooltip rows included, as they look empty
+    # until a hover), but never running into the tooltip rows. With four actions (the
+    # beach's "Walk the beach") the old centering left no row above the buttons.
+    top = area_top + max(0, min(area_h - content_h, (box.h - 2 - content_h) // 2))
     sep = 1 if msg and options else 0
     rects, _ = _place_buttons(options, x0, top + len(msg) + sep, content_w, gap, max_lines)
     return MenuGeometry(box, msg, top, rects, tooltip_y, content_w, compact, tips)

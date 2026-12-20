@@ -363,7 +363,8 @@ class DayResetTests(unittest.TestCase):
         self.assertEqual(ui.calls_named("day_reset"), [("12:00 AM", "6:00 AM", None)])
         self.assertEqual(ui.calls_named("death"), [])
         # the restart passage that follows reveals the date
-        self.assertIn("The small box on your watch reads 3/14/22.", ui.output)
+        self.assertIn("You stare blankly into the sky.", ui.output)       # Extended
+        self.assertIn("It reads 3/14/22.", ui.output)
 
     def test_midnight_after_a_death_shows_the_date(self):
         state = GameState(minutes=1020, death_count=1, day=2)

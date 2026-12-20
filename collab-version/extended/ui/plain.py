@@ -163,14 +163,16 @@ class PlainUI(GameUI):
             self.out.write("\033[H\033[2J")
             self.out.flush()
 
-    def dots(self, count: int = 3, seconds: float = 1.0) -> None:
+    def dots(self, count: int = 3, seconds: float = 1.0, each=None) -> None:
         old = None
         if self._is_tty():               # no echo while the dots run, so typed keys leave no trace
             fd = self.inp.fileno()
             old = termios.tcgetattr(fd)
             tty.setcbreak(fd)
         try:
-            for _ in range(count):
+            for i in range(count):
+                if each is not None:
+                    each(i)
                 self._print(".")
                 self._sleep(seconds)         # the original speed: never scaled by AUTO_SPEED
             self._discard_input()
@@ -405,6 +407,6 @@ def _recording(name):
     return wrapper
 
 
-for _name in sorted(GameUI.__abstractmethods__ | {"day_reset"}):
+for _name in sorted(GameUI.__abstractmethods__ | {"day_reset", "walk"}):
     setattr(ScriptedUI, _name, _recording(_name))
 del _name

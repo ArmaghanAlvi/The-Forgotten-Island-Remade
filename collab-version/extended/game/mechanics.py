@@ -321,15 +321,15 @@ class Recipe:
 
 
 RECIPES = [
+    Recipe("Stone Dagger: 1 stick, 1 stone", "Stone Dagger", {"sticks": 1, "stone": 1}, "weapon", 1, 1,
+           "You crafted a Stone Dagger!\n-1 stick\n-1 stone"),
     Recipe("Wooden Spear: 4 sticks", "Wooden Spear", {"sticks": 4}, "weapon", 2, 2,
            "You crafted a Wooden Spear!\n-4 sticks"),
     Recipe("Stone Spear: 3 sticks, 3 stone", "Stone Spear", {"sticks": 3, "stone": 3}, "weapon", 4, 4,
            "You crafted a Stone Spear!\n-3 stick\n-3 stone"),
     Recipe("Bone Spear: 2 sticks, 2 bone", "Bone Spear", {"sticks": 2, "bone": 2}, "weapon", 6, 6,
            "You crafted a Bone Spear!\n-2 sticks\n-2 bone"),
-    Recipe("Stone Dagger (Weapon): 1 stick, 1 stone", "Stone Dagger", {"sticks": 1, "stone": 1}, "weapon", 1, 1,
-           "You crafted a Stone Dagger!\n-1 stick\n-1 stone"),
-    Recipe("Stone Knife (Tool): 1 stick, 1 stone", "Stone Knife", {"sticks": 1, "stone": 1}, "item",
+    Recipe("Stone Knife: 1 stick, 1 stone", "Stone Knife", {"sticks": 1, "stone": 1}, "item",
            message="You crafted a stone knife!\n-1 stick\n-1 stone"),
     Recipe("Stone Ax: 2 sticks, 2 stone", "Stone Ax", {"sticks": 2, "stone": 2}, "item",
            message="You crafted a stone ax!\n-2 sticks\n-2 stone"),

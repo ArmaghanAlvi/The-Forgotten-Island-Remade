@@ -310,7 +310,8 @@ if __name__ == "__main__":
 
 
 class BeachSecretTests(unittest.TestCase):
-    """Extended: "Walk the beach" from 8 PM, and the passage that unlocks Mindful."""
+    """Extended: "Walk the beach" from 8 PM, and the passage that unlocks Mindful (any
+    walk chosen at 11 PM or later)."""
 
     def test_walk_appears_at_8_pm(self):
         from game import story
@@ -326,11 +327,12 @@ class BeachSecretTests(unittest.TestCase):
             self.assertEqual(story.WALK in menus[3][1], shown)
 
     def secret_run(self, deaths):
-        """Rest x3 from 4 PM (Event 1, then +1 hour) reaches 8 PM; then three walks."""
+        """Rest x3 from 4 PM (Event 1, then +1 hour) reaches 8 PM; three walks reach 11 PM
+        and the fourth plays the secret."""
         from game import story
         from game.state import TimeUp
         state = GameState(minutes=600, hunger=0, death_count=deaths)
-        answers = ["Rest"] * 3 + ["Beach", story.WALK] * 3
+        answers = ["Rest"] * 3 + ["Beach", story.WALK] * 4
         ui = started(state, answers)
         random.seed(5)
         with self.assertRaises(TimeUp) as cm:
@@ -347,13 +349,15 @@ class BeachSecretTests(unittest.TestCase):
         self.assertEqual(out[i + 1:i + 4], ["It wouldn't be so bad to stay here forever.",
                                             "It was better than the blood and pain.",
                                             "After everything, don't you deserve some rest?"])
-        dots = [line for line in out if line == story.DOT_LINE]
-        self.assertEqual(len(dots), 12)                  # 11:00 PM to 11:59 PM, 5 min each
+        dots = [line for line in out if line == "."]
+        self.assertEqual(len(dots), 12)                  # 11:00 PM to 11:59 PM, 5 min each, one "." a line
         j = out.index("...what is that?")
         self.assertIn(out[j + 1], story.SECRET_ENDS)
         self.assertEqual(state.watch, "11:59 PM")
         self.assertIn(MINDFUL, state.perks)
         self.assertEqual(state.hunger, 3)        # 7 hours from 4 PM; the quiet last hour adds none
+        self.assertEqual(out.count(story.WALK_TEXT), 3)      # not on the secret's walk
+        self.assertEqual(len(ui.calls_named("walk")), 3)
 
     def test_lines_depend_on_deaths(self):
         _state, ui = self.secret_run(deaths=0)
@@ -362,28 +366,32 @@ class BeachSecretTests(unittest.TestCase):
         self.assertIn("It was better than the blood and pain.", ui.output)
         self.assertNotIn("After everything, don't you deserve some rest?", ui.output)
 
-    def test_too_late_is_an_ordinary_reset(self):
+    def test_a_walk_before_11_pm_is_an_hour(self):
         from game import story
-        from game.state import TimeUp
-        state = GameState(minutes=17 * 60 + 10, hunger=0, life_beach_walks=2)
+        state = GameState(minutes=17 * 60 - 1, hunger=0)     # 10:59 PM
         ui = started(state)
-        with self.assertRaises(TimeUp):
-            story.walk_the_beach(ui, state)
+        story.walk_the_beach(ui, state)
+        self.assertEqual(state.watch, "11:59 PM")
+        self.assertIn(story.WALK_TEXT, ui.output)
+        self.assertEqual(ui.calls_named("walk"), [()])
         self.assertNotIn(MINDFUL, state.perks)
         self.assertNotIn("The beach is quite beautiful at night.", ui.output)
 
-    def test_two_walks_are_not_enough(self):
+    def test_any_walk_at_11_pm_plays_the_secret(self):
         from game import story
-        state = GameState(minutes=17 * 60 - 30, hunger=0, life_beach_walks=1)
+        from game.state import TimeUp
+        state = GameState(minutes=17 * 60, hunger=0)          # 11:00 PM, first walk
         ui = started(state)
-        story.walk_the_beach(ui, state)
-        self.assertNotIn(MINDFUL, state.perks)
+        with self.assertRaises(TimeUp):
+            story.walk_the_beach(ui, state)
+        self.assertIn(MINDFUL, state.perks)
+        self.assertNotIn(story.WALK_TEXT, ui.output)
 
     def test_flow_resets_the_day_then_announces(self):
         from ui.plain import OutOfAnswers
         state = GameState(minutes=600, hunger=0)
         from game import story
-        ui = ScriptedUI(["Rest"] * 3 + ["Beach", story.WALK] * 3)
+        ui = ScriptedUI(["Rest"] * 3 + ["Beach", story.WALK] * 4)
         ui.start(state)
         with unittest.mock.patch.object(flow.story, "intro", lambda ui, st: None):
             with self.assertRaises(OutOfAnswers):
@@ -398,3 +406,119 @@ class BeachSecretTests(unittest.TestCase):
         from ui import tui
         self.assertEqual(tui.live_minute(GameState()), tui.LIVE_MINUTE)
         self.assertEqual(tui.live_minute(GameState(perks={MINDFUL})), 1.0)
+
+
+class StarvationTextTests(unittest.TestCase):
+    def test_lines_before_the_death(self):
+        class Stop(Exception):
+            pass
+
+        def story(ui, st, calls=[]):
+            calls.append(1)
+            if len(calls) > 1:
+                raise Stop
+            mechanics.pass_time(st, 120)          # hunger 19 -> 20
+
+        state = GameState(hunger=19, minutes=500)
+        ui = ScriptedUI()
+        ui.start(state)
+        with unittest.mock.patch.object(flow.story, "intro", lambda ui, st: None), \
+                unittest.mock.patch.object(flow.story, "start_story", story), \
+                unittest.mock.patch.object(flow.story, "restart_text", lambda ui, st: None):
+            with self.assertRaises(Stop):
+                flow._play(ui, state)
+        stories = [a[0] for name, a in ui.calls if name == "story"]
+        self.assertEqual(stories[:3], list(flow.STARVED_LINES))
+        names = [name for name, _a in ui.calls]
+        self.assertLess(names.index("story"), names.index("death"))
+        self.assertEqual(state.death_count, 1)
+
+
+class WalkScreenTests(UITest):
+    def test_walk_keeps_art_and_status(self):
+        from ui import menus
+        self.ui.walk()
+        self.ui._render()
+        self.assertIsNone(menus.open_view(self.ui))
+        self.assertIn("Status", self.text(self.ui.layout.status))
+
+
+class MenuCenteringTests(unittest.TestCase):
+    def test_four_actions_are_centered(self):
+        from ui import menus
+        from ui.layout import Layout
+        lay = Layout(120, 34)
+        for opts in (["Rest", "Hunt", "Manage resources"],
+                     ["Rest", "Hunt", "Manage resources", "Walk the beach"]):
+            g = menus.layout_menu(lay.overlay, lay.art, opts, None, "What do you want to do?",
+                                  ["You need a spear or a bow"])
+            above = g.buttons[0].y - (g.box.y + 1)
+            below = (g.box.bottom - 1) - g.buttons[-1].bottom
+            self.assertLessEqual(abs(above - below), 1, (opts, above, below))
+            self.assertLessEqual(g.buttons[-1].bottom, g.tooltip_y)
+
+
+class FirstWakeUpTextTests(unittest.TestCase):
+    """Extended: the first restart passage after starving, and after the first reset."""
+
+    def passage(self, **kw):
+        from game import story
+        state = GameState(**kw)
+        ui = ScriptedUI()
+        ui.start(state)
+        story.restart_text(ui, state)
+        return [line for line in ui.output if line and line != "."]
+
+    def test_combat_death_unchanged(self):
+        out = self.passage(death_count=1, last_end="death")
+        self.assertIn("You rip off your shirt and feel for your wounds.", out)
+        self.assertIn("And yet there isn't even a scar.", out)
+
+    def test_starved(self):
+        out = self.passage(death_count=1, last_end="starved")
+        self.assertEqual(out, [
+            "Your eyes fly open and you get up with a startled cry.",
+            "You clutch your stomach, feeling a phantom pain.",
+            "And yet the pangs have subsided.",
+            "You should be dead. You \x1B[3mremember\x1B[0m dying.",
+            "You check your watch to see what time it is.",
+            "What you see in the small box that tells the date makes your heart stop.",
+            "It reads 3/14/22.",
+        ])
+
+    def test_first_reset(self):
+        out = self.passage(restarts=1, last_end="midnight")
+        self.assertEqual(out, [
+            "You stare blankly into the sky.",
+            "...blue? Was it day time?",
+            "You sit up slowly...is this the beach?",
+            "You rub your eyes. You must be going crazy. Just moments ago you were\u2014",
+            "You catch sight of the watch while lowering your hands.",
+            "What you see in the small box that tells the date makes your heart stop.",
+            "It reads 3/14/22.",
+        ])
+
+    def test_flow_records_how_the_day_ended(self):
+        class Stop(Exception):
+            pass
+
+        seen = []
+
+        def story_fn(ui, st, calls=[]):
+            calls.append(1)
+            if len(calls) > 1:
+                raise Stop
+            mechanics.pass_time(st, 120)          # hunger 19 -> 20
+
+        def restart(ui, st):
+            seen.append(st.last_end)
+
+        state = GameState(hunger=19, minutes=500)
+        ui = ScriptedUI()
+        ui.start(state)
+        with unittest.mock.patch.object(flow.story, "intro", lambda ui, st: None), \
+                unittest.mock.patch.object(flow.story, "start_story", story_fn), \
+                unittest.mock.patch.object(flow.story, "restart_text", restart):
+            with self.assertRaises(Stop):
+                flow._play(ui, state)
+        self.assertEqual(seen, ["starved"])

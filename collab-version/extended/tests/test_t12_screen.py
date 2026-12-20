@@ -143,25 +143,25 @@ class UITest(unittest.TestCase):
 # ---------------------------------------------------------------------------------------
 class TestLiveClock(UITest):
     def test_whole_steps_and_the_remainder_carries_over(self):
-        # one in-game minute per tui.LIVE_MINUTE (0.75) real seconds
+        # one in-game minute per tui.LIVE_MINUTE (0.5) real seconds
         ui = self.ui
-        self.assertEqual(tui.LIVE_MINUTE, 0.75)
+        self.assertEqual(tui.LIVE_MINUTE, 0.5)
         f1 = tui._Frame(ui, Hold(9), live=True)
         self.assertIsNone(ui._advance_clock(f1, 10.0))          # the first frame only starts it
-        ui._advance_clock(f1, 12.0)                             # 2.0 s = 2 minutes + 0.5
+        ui._advance_clock(f1, 11.25)                            # 1.25 s = 2 minutes + 0.25
         self.assertEqual(self.state.advanced, [1, 1])
-        self.assertAlmostEqual(ui._clock_carry, 0.5)
+        self.assertAlmostEqual(ui._clock_carry, 0.25)
         f2 = tui._Frame(ui, Hold(9), live=True)                 # time between views doesn't count
         ui._advance_clock(f2, 100.0)
-        ui._advance_clock(f2, 100.2)                            # 0.5 + 0.2 = 0.7
+        ui._advance_clock(f2, 100.2)                            # 0.25 + 0.2 = 0.45
         self.assertEqual(len(self.state.advanced), 2)
-        ui._advance_clock(f2, 100.4)                            # 0.7 + 0.2 = 0.9
+        ui._advance_clock(f2, 100.4)                            # 0.45 + 0.2 = 0.65
         self.assertEqual(len(self.state.advanced), 3)
         self.assertAlmostEqual(ui._clock_carry, 0.15)
 
     def test_runs_inside_an_overlay_view(self):
-        self.ui.run(Hold(3.0))                                  # 3.0 / 0.75 = 4 minutes
-        self.assertIn(len(self.state.advanced), (3, 4))
+        self.ui.run(Hold(3.0))                                  # 3.0 / 0.5 = 6 minutes
+        self.assertIn(len(self.state.advanced), (5, 6))
         self.assertTrue(all(n == 1 for n in self.state.advanced))
 
     def test_watch_updates_live(self):

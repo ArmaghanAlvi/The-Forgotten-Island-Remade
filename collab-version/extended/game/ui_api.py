@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 class GameUI(ABC):
     """T11: while the player is in control (menus, story choices, notices, the hunt and
-    combat), TerminalUI runs the live clock, state.advance_minutes(1) per 0.75 real seconds,
+    combat), TerminalUI runs the live clock, state.advance_minutes(1) per 0.5 real seconds,
     and raises game.state.TimeUp(reason) out of the call when it returns a reason."""
 
     # ---- lifecycle -------------------------------------------------------------------
@@ -49,9 +49,10 @@ class GameUI(ABC):
         """Clear the story pane."""
 
     @abstractmethod
-    def dots(self, count: int = 3, seconds: float = 1.0) -> None:
+    def dots(self, count: int = 3, seconds: float = 1.0, each=None) -> None:
         """`count` "." lines; each waits `seconds` (the original speed, in both modes, not
-        scaled by AUTO_SPEED); keys pressed meanwhile are discarded."""
+        scaled by AUTO_SPEED); keys pressed meanwhile are discarded. Extended: each(i), if
+        given, is called just before the i-th dot (the beach secret moves the watch)."""
 
     @abstractmethod
     def wait_continue(self, label: str = "Continue") -> None:
@@ -148,6 +149,11 @@ class GameUI(ABC):
         TerminalUI: the world cracks, the clock runs back hour by hour from end_time to
         start_time, then the date appears if given. This default just calls death()."""
         self.death()
+
+    def walk(self) -> None:
+        """Extended: "Walk the beach" (the game has already logged the walk line). The
+        menu goes away for as long as a rest's black pause, then the next menu() brings
+        it back; the art and the status box stay. This default does nothing."""
 
     @abstractmethod
     def ending_mode(self, on: bool) -> None:

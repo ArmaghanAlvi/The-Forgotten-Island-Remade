@@ -82,6 +82,7 @@ def _play(ui, state: GameState) -> None:
                 state.sanity = SANITY_MAX - cost
             continue
 
+        state.last_end = outcome           # Extended: the restart passage reads it
         if outcome == "midnight":
             # 12:00 AM: the day resets. No date on the first loop of a playthrough (no
             # earlier death or restart): the restart passage that follows reveals it.
@@ -92,6 +93,7 @@ def _play(ui, state: GameState) -> None:
             ui.day_reset(DAY_END, DAY_START, None if first_loop else LOOP_DATE)
         else:
             if outcome == "starved":
+                _starved_text(ui, state)    # Extended
                 state.death_count += 1      # starvation is a death
             # "death": death_count was already increased where the player died
             cost = DEATH_SANITY_COST
@@ -110,3 +112,23 @@ def _new_day(ui, state: GameState) -> str:
         return "insanity"
     story.restart_text(ui, state)
     return story.start_story(ui, state)
+
+
+STARVED_LINES = (
+    "The pain in your stomach becomes unbearable.",
+    "You collapse, vision fading.",
+    "You neglected to feed yourself, and now you pay the price.",
+)
+
+
+def _starved_text(ui, state: GameState) -> None:
+    """Extended: story lines for death by hunger (20, or 22 with Improved metabolism),
+    before the death fade. No time passes while they show."""
+    paused = state.clock_paused
+    state.clock_paused = True
+    try:
+        ui.close_menu(fade=False)           # the day may end with a menu open
+        for line in STARVED_LINES:
+            ui.story(line, 3)
+    finally:
+        state.clock_paused = paused

@@ -63,7 +63,7 @@ Step 4 (T10):
 Step 5 (T12):
   - the live clock: while an overlay view runs (a view that draws its own box: menus,
     story choices, notices, the hunt and its result, combat), state.advance_minutes(1)
-    is called once per LIVE_MINUTE real seconds (0.75; ui.clock(), so the too-small
+    is called once per LIVE_MINUTE real seconds (0.5; ui.clock(), so the too-small
     pause doesn't count; whole steps, the remainder carries over to the next such view). Never during
     story lines, dots, wait_continue, fades (views with uses_dim), rest, death or
     day_reset, and never with FI_TEST_FAST. When it returns a reason the view ends,
@@ -102,7 +102,7 @@ DEATH_FADE = 0.8
 DEATH_HOLD = 0.6
 FADE_STEPS = 8
 MODE_FADE = 0.4          # ending_mode() and start(): each half of the fade (T10)
-LIVE_MINUTE = 0.75       # real seconds per in-game minute while the live clock runs (T12)
+LIVE_MINUTE = 0.5        # real seconds per in-game minute while the live clock runs (T12)
 MINDFUL_MINUTE = 1.0     # Extended: the same with the Mindful perk
 
 
@@ -1050,11 +1050,13 @@ class TerminalUI(GameUI):
         self.story_pane.clear()
         self._render()
 
-    def dots(self, count: int = 3, seconds: float = 1.0) -> None:
+    def dots(self, count: int = 3, seconds: float = 1.0, each=None) -> None:
         """The original speed (1 s each by default) in both modes; every key and
         click meanwhile is thrown away. The "." lines stay together; the empty row
         comes after the last one."""
         for i in range(count):
+            if each is not None:
+                each(i)                                   # Extended (the beach secret)
             self.story_pane.add(".")
             if i == count - 1:
                 self.story_pane.add_gap()
@@ -1119,6 +1121,20 @@ class TerminalUI(GameUI):
         self._quiet += 1                     # no live clock, no blotches (T12)
         try:
             menus.rest(self, healed)
+        finally:
+            self._quiet -= 1
+
+    def walk(self) -> None:
+        """Extended: "Walk the beach": the menu fades away, then a rest's pause
+        (menus.REST_HOLD) with the art and status box still showing; the next menu()
+        call brings the menu back."""
+        from ui import menus
+        self._ensure_visible()
+        self.scene_pane.close_inventory()
+        self._quiet += 1                     # no live clock (the walk's hour is passed after)
+        try:
+            menus.close_menu(self, True)
+            self.wait(menus.REST_HOLD)
         finally:
             self._quiet -= 1
 

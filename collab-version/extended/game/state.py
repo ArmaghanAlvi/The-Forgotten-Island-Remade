@@ -168,6 +168,9 @@ class GameState:
     # T9: the player died after failing the raft escape at the unfamiliar beach (Event 6a).
     # The next restart plays the raft memory, then clears this.
     raft_death: bool = False
+    # Extended: how the last day ended ("death" | "starved" | "midnight"; "" before any),
+    # set by game.flow. The first restart passages differ for starvation and midnight.
+    last_end: str = ""
     # T11: glitch lines. Story lines since the last glitch, and the gap picked for the next
     # one (0: not picked yet) at the level it was picked for.
     glitch_count: int = 0
@@ -186,7 +189,6 @@ class GameState:
     life_low_hunger: bool = False      # hunger has been 7 or less (Improved metabolism)
     life_hunger_relapse: bool = False  # ...and then 8 or more again
     rage: int = 0                      # Reckless: +1 attack per attack, this fight only
-    life_beach_walks: int = 0          # "Walk the beach" picks (the beach secret, Mindful)
 
     # player stats
     hp: float = HUNGRY_CAP             # the day starts Hungry: 17/17
@@ -362,7 +364,6 @@ class GameState:
         self.life_low_hunger = False
         self.life_hunger_relapse = False
         self.rage = 0
-        self.life_beach_walks = 0
 
     def set_clock(self, minutes: int) -> None:
         """Move the watch to `minutes` without the hunger that time would bring (the
